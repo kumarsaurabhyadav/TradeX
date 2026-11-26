@@ -1,14 +1,12 @@
 package com.tradex.exchange.stock.service;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.tradex.exchange.stock.dto.CreateStockRequest;
@@ -18,27 +16,35 @@ import com.tradex.exchange.stock.dto.StockResponse;
 import com.tradex.exchange.stock.model.Stock;
 import com.tradex.exchange.stock.model.StockStatus;
 
+import com.tradex.exchange.stock.repository.StockRepository;
+
 @Service
+@Transactional(readOnly = true)
 public class StockService {
 
-    private final Map<String, Stock> stocks =
-            new ConcurrentHashMap<>();
+    private final StockRepository stockRepository;
 
-    private final AtomicLong idGenerator =
-            new AtomicLong(1);
+    public StockService(StockRepository stockRepository) {
+
+        this.stockRepository = stockRepository;
+    }
 
     // Create stock
+    @Transactional
     public StockResponse createStock(CreateStockRequest request) {
 
-        String symbol = request.symbol()
-                .trim()
-                .toUpperCase(Locale.ROOT);
+        String symbol = normalizeSymbol(request.symbol());
 
-        Instant now = Instant.now();
+        if (stockRepository.existsBySymbol(symbol)) {
+
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Stock already exists: " + symbol
+            );
+        }
 
         Stock stock = new Stock();
 
-        stock.setId(idGenerator.getAndIncrement());
         stock.setSymbol(symbol);
         stock.setCompanyName(request.companyName().trim());
         stock.setCurrentPrice(request.currentPrice());
@@ -51,45 +57,29 @@ public class StockService {
 
         stock.setTotalVolume(0L);
         stock.setStatus(StockStatus.ACTIVE);
-        stock.setCreatedAt(now);
-        stock.setUpdatedAt(now);
 
-        if (stocks.putIfAbsent(symbol, stock) != null) {
+        try {
+
+            Stock savedStock = stockRepository.saveAndFlush(stock);
+
+            return StockResponse.from(savedStock);
+
+        } catch (DataIntegrityViolationException exception) {
 
             throw new ResponseStatusException(
                 HttpStatus.CONFLICT,
-                "Stock already exists: " + symbol
+                "Stock could not be created due to a data conflict"
             );
         }
-
-        return StockResponse.from(stock);
     }
 
     // Get all stocks
     public List<StockResponse> getAllStocks() {
 
-        return stocks.values()
+        return stockRepository.findAll()
                 .stream()
                 .map(StockResponse::from)
                 .toList();
-    }
-
-    // Internal method to find stock
-    private Stock findStock(String symbol) {
-
-        Stock stock = stocks.get(
-            symbol.trim().toUpperCase(Locale.ROOT)
-        );
-
-        if (stock == null) {
-
-            throw new ResponseStatusException(
-                HttpStatus.NOT_FOUND,
-                "Stock not found: " + symbol
-            );
-        }
-
-        return stock;
     }
 
     // Get stock by symbol
@@ -98,7 +88,17 @@ public class StockService {
         return StockResponse.from(findStock(symbol));
     }
 
+    // Get stocks by status
+    public List<StockResponse> getStocksByStatus(StockStatus status) {
+
+        return stockRepository.findByStatus(status)
+                .stream()
+                .map(StockResponse::from)
+                .toList();
+    }
+
     // Update stock
+    @Transactional
     public StockResponse updateStock(
         String symbol,
         UpdateStockRequest request
@@ -106,16 +106,15 @@ public class StockService {
 
         Stock stock = findStock(symbol);
 
-        synchronized (stock) {
+        stock.setCompanyName(request.companyName().trim());
 
-            stock.setCompanyName(request.companyName().trim());
-            stock.setUpdatedAt(Instant.now());
+        Stock updatedStock = stockRepository.saveAndFlush(stock);
 
-            return StockResponse.from(stock);
-        }
+        return StockResponse.from(updatedStock);
     }
 
-    // Update trading status
+    // Update stock status
+    @Transactional
     public StockResponse updateStockStatus(
         String symbol,
         StockStatus status
@@ -123,18 +122,40 @@ public class StockService {
 
         Stock stock = findStock(symbol);
 
-        synchronized (stock) {
+        stock.setStatus(status);
 
-            stock.setStatus(status);
-            stock.setUpdatedAt(Instant.now());
+        Stock updatedStock = stockRepository.saveAndFlush(stock);
 
-            return StockResponse.from(stock);
-        }
+        return StockResponse.from(updatedStock);
     }
 
-    // Soft delete
+    // Soft delete stock
+    @Transactional
     public void deleteStock(String symbol) {
 
-        updateStockStatus(symbol, StockStatus.INACTIVE);
+        Stock stock = findStock(symbol);
+
+        stock.setStatus(StockStatus.INACTIVE);
+
+        stockRepository.saveAndFlush(stock);
+    }
+
+    // Find stock internally
+    private Stock findStock(String symbol) {
+
+        return stockRepository
+                .findBySymbol(normalizeSymbol(symbol))
+                .orElseThrow(() ->
+                    new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Stock not found: " + symbol
+                    )
+                );
+    }
+
+    // Normalize symbol
+    private String normalizeSymbol(String symbol) {
+
+        return symbol.trim().toUpperCase(Locale.ROOT);
     }
 }

@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.dao.OptimisticLockingFailureException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -94,6 +95,26 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity.badRequest().body(response);
     }
+
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+public ResponseEntity<ApiError> handleOptimisticLocking(
+    OptimisticLockingFailureException exception,
+    HttpServletRequest request
+) {
+
+    ApiError response = new ApiError(
+        Instant.now(),
+        409,
+        "Conflict",
+        "Resource was modified by another request. Please retry.",
+        request.getRequestURI(),
+        Map.of()
+    );
+
+    return ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .body(response);
+}
 
     // Handle invalid parameter values
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)

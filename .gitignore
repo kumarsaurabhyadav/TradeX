@@ -31,3 +31,21 @@ build/
 
 ### VS Code ###
 .vscode/
+
+
+# Environment Variables
+.env
+.env.*
+!.env.example
+
+# Sensitive Configuration
+application-local.properties
+application-secrets.properties
+
+# Private Keys
+*.pem
+*.key
+*.p12
+*.jks
+
+.DS_Store

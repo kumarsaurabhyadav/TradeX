@@ -74,4 +74,12 @@ public class StockController {
 
         stockService.deleteStock(symbol);
     }
+
+    @GetMapping("/status/{status}")
+    public List<StockResponse> getStocksByStatus(
+    @PathVariable StockStatus status
+    ) {
+
+    return stockService.getStocksByStatus(status);
+}
 }
