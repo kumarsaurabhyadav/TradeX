@@ -13,6 +13,7 @@ import com.tradex.exchange.wallet.dto.WalletResponse;
 import com.tradex.exchange.wallet.model.Wallet;
 import com.tradex.exchange.wallet.repository.WalletRepository;
 import com.tradex.exchange.ledger.service.LedgerService;
+import com.tradex.exchange.wallet.dto.WalletSettlementResponse;
 
 @Service
 @Transactional(readOnly = true)
@@ -93,6 +94,250 @@ public WalletResponse createWallet(Long userId) {
 
         return WalletResponse.from(wallet);
     }
+
+
+    // ==============================
+// SETTLE TRADE FUNDS
+// ==============================
+
+@Transactional
+public WalletSettlementResponse settleTrade(
+
+    Long buyerId,
+
+    Long sellerId,
+
+    BigDecimal buyLimitPrice,
+
+    BigDecimal executionPrice,
+
+    long executionQuantity,
+
+    String referenceId
+
+) {
+
+    // Validate users
+
+    if (buyerId == null || sellerId == null) {
+
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            "Buyer and seller are required"
+        );
+    }
+
+    // Prevent self-trading
+
+    if (buyerId.equals(sellerId)) {
+
+        throw new ResponseStatusException(
+            HttpStatus.CONFLICT,
+            "Self-trading is not allowed"
+        );
+    }
+
+    // Validate quantity
+
+    if (executionQuantity <= 0) {
+
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            "Execution quantity must be positive"
+        );
+    }
+
+    // Validate settlement reference
+
+    if (referenceId == null ||
+        referenceId.isBlank() ||
+        referenceId.length() > 120) {
+
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            "Invalid settlement reference"
+        );
+    }
+
+    // Validate monetary precision
+
+    buyLimitPrice = validateAmount(buyLimitPrice);
+
+    executionPrice = validateAmount(executionPrice);
+
+    if (executionPrice.compareTo(buyLimitPrice) > 0) {
+
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            "Execution price exceeds buy limit price"
+        );
+    }
+
+    BigDecimal quantity =
+        BigDecimal.valueOf(executionQuantity);
+
+    // Calculate financial amounts
+
+    BigDecimal reservedAmount = validateAmount(
+        buyLimitPrice.multiply(quantity)
+    );
+
+    BigDecimal tradeValue = validateAmount(
+        executionPrice.multiply(quantity)
+    );
+
+    BigDecimal refundAmount =
+        reservedAmount.subtract(tradeValue);
+
+
+    // ==============================
+    // LOCK WALLETS IN FIXED ORDER
+    // ==============================
+
+    Long firstUserId =
+        Math.min(buyerId, sellerId);
+
+    Long secondUserId =
+        Math.max(buyerId, sellerId);
+
+    Wallet firstWallet =
+        getWalletForUpdate(firstUserId);
+
+    Wallet secondWallet =
+        getWalletForUpdate(secondUserId);
+
+    Wallet buyerWallet =
+        buyerId.equals(firstUserId)
+            ? firstWallet
+            : secondWallet;
+
+    Wallet sellerWallet =
+        sellerId.equals(firstUserId)
+            ? firstWallet
+            : secondWallet;
+
+
+    // Validate locked funds
+
+    if (buyerWallet.getLockedBalance()
+            .compareTo(reservedAmount) < 0) {
+
+        throw new ResponseStatusException(
+            HttpStatus.CONFLICT,
+            "Insufficient locked funds for settlement"
+        );
+    }
+
+
+    // Calculate updated balances
+
+    BigDecimal buyerLockedBalance =
+        buyerWallet.getLockedBalance()
+            .subtract(reservedAmount);
+
+    BigDecimal buyerAvailableBalance =
+        buyerWallet.getAvailableBalance()
+            .add(refundAmount);
+
+    BigDecimal sellerAvailableBalance =
+        sellerWallet.getAvailableBalance()
+            .add(tradeValue);
+
+
+    // Prevent database numeric overflow
+
+    if (buyerAvailableBalance.precision() > 19 ||
+        sellerAvailableBalance.precision() > 19) {
+
+        throw new ResponseStatusException(
+            HttpStatus.CONFLICT,
+            "Wallet balance exceeds supported limit"
+        );
+    }
+
+
+    // ==============================
+    // UPDATE BUYER WALLET
+    // ==============================
+
+    buyerWallet.setLockedBalance(
+        buyerLockedBalance
+    );
+
+    buyerWallet.setAvailableBalance(
+        buyerAvailableBalance
+    );
+
+
+    // ==============================
+    // UPDATE SELLER WALLET
+    // ==============================
+
+    sellerWallet.setAvailableBalance(
+        sellerAvailableBalance
+    );
+
+
+    // Persist updated wallets
+
+    walletRepository.saveAndFlush(buyerWallet);
+
+    walletRepository.saveAndFlush(sellerWallet);
+
+
+    // ==============================
+    // RECORD TRADE SETTLEMENT
+    // ==============================
+
+    ledgerService.recordTradeSettlement(
+
+        buyerWallet.getId(),
+
+        sellerWallet.getId(),
+
+        tradeValue,
+
+        "TRADE_SETTLEMENT:" + referenceId
+    );
+
+
+    // Record price improvement refund
+
+    if (refundAmount.signum() > 0) {
+
+        ledgerService.recordFundRelease(
+
+            buyerWallet.getId(),
+
+            refundAmount,
+
+            "TRADE_REFUND:" + referenceId
+        );
+    }
+
+
+    // Return settlement summary
+
+    return new WalletSettlementResponse(
+
+        buyerWallet.getId(),
+
+        sellerWallet.getId(),
+
+        reservedAmount,
+
+        tradeValue,
+
+        refundAmount,
+
+        buyerWallet.getAvailableBalance(),
+
+        buyerWallet.getLockedBalance(),
+
+        sellerWallet.getAvailableBalance()
+    );
+}
+
 
     // Reserve funds when a buy order is placed
     @Transactional

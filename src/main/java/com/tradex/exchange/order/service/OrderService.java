@@ -32,6 +32,14 @@ import com.tradex.exchange.wallet.service.WalletService;
 import com.tradex.exchange.ledger.service.LedgerService;
 
 import com.tradex.exchange.portfolio.service.PortfolioService;
+import com.tradex.exchange.realtime.event.ExchangeUpdateEvent;
+import com.tradex.exchange.matching.service.OrderMatchingCoordinator;
+import com.tradex.exchange.matching.service.ExchangeTransactionLock;
+
+import java.util.Set;
+
+import org.springframework.context.ApplicationEventPublisher;
+
 
 @Service
 @Transactional(readOnly = true)
@@ -49,36 +57,55 @@ public class OrderService {
 
     private final PortfolioService portfolioService;
 
+    private final OrderMatchingCoordinator orderMatchingCoordinator;
+
+    private final ExchangeTransactionLock exchangeTransactionLock;
+
+    private final ApplicationEventPublisher eventPublisher;
+
 
     public OrderService(
 
-        OrderRepository orderRepository,
+    OrderRepository orderRepository,
 
-        StockRepository stockRepository,
+    StockRepository stockRepository,
 
-        UserRepository userRepository,
+    UserRepository userRepository,
 
-        WalletService walletService,
+    WalletService walletService,
 
-        LedgerService ledgerService,
+    LedgerService ledgerService,
 
-        PortfolioService portfolioService
+    PortfolioService portfolioService,
 
-    ) {
+    OrderMatchingCoordinator orderMatchingCoordinator,
 
-        this.orderRepository = orderRepository;
+    ExchangeTransactionLock exchangeTransactionLock,
 
-        this.stockRepository = stockRepository;
+    ApplicationEventPublisher eventPublisher
 
-        this.userRepository = userRepository;
+) {
 
-        this.walletService = walletService;
+    this.orderRepository = orderRepository;
 
-        this.ledgerService = ledgerService;
+    this.stockRepository = stockRepository;
 
-        this.portfolioService = portfolioService;
-    }
+    this.userRepository = userRepository;
 
+    this.walletService = walletService;
+
+    this.ledgerService = ledgerService;
+
+    this.portfolioService = portfolioService;
+
+    this.orderMatchingCoordinator =
+        orderMatchingCoordinator;
+
+    this.exchangeTransactionLock =
+        exchangeTransactionLock;
+
+    this.eventPublisher = eventPublisher;
+}
 
     // ==============================
     // PLACE BUY OR SELL ORDER
@@ -92,6 +119,8 @@ public class OrderService {
         PlaceOrderRequest request
 
     ) {
+
+        exchangeTransactionLock.acquire();
 
         validateTraderForUpdate(userId);
 
@@ -200,12 +229,44 @@ public class OrderService {
         );
 
 
-        // Order is ready for matching
         savedOrder.setStatus(OrderStatus.OPEN);
 
-        return OrderResponse.from(
-            orderRepository.saveAndFlush(savedOrder)
-        );
+Order openOrder =
+    orderRepository.saveAndFlush(savedOrder);
+
+// Automatically match the incoming order.
+
+orderMatchingCoordinator.matchIncomingOrder(
+    openOrder
+);
+
+// Return the updated order after matching.
+
+Order updatedOrder = orderRepository
+    .findById(openOrder.getId())
+    .orElseThrow(() ->
+        new ResponseStatusException(
+            HttpStatus.NOT_FOUND,
+            "Order not found"
+        )
+    );
+
+    eventPublisher.publishEvent(
+
+    new ExchangeUpdateEvent(
+
+        updatedOrder.getStockId(),
+
+        Set.of(updatedOrder.getUserId()),
+
+        Set.of(updatedOrder.getId()),
+
+        false
+    )
+);
+
+return OrderResponse.from(updatedOrder);
+
     }
 
 
@@ -339,58 +400,77 @@ public class OrderService {
 
 
     // ==============================
-    // CANCEL BUY OR SELL ORDER
-    // ==============================
+// CANCEL BUY OR SELL ORDER
+// ==============================
 
-    @Transactional
-    public OrderResponse cancelOrder(
+@Transactional
+public OrderResponse cancelOrder(
 
-        Long userId,
+    Long userId,
 
-        Long orderId
+    Long orderId
 
+) {
+
+    exchangeTransactionLock.acquire();
+
+    validateTraderForUpdate(userId);
+
+    Order order = orderRepository
+        .findByIdAndUserIdForUpdate(
+            orderId,
+            userId
+        )
+        .orElseThrow(() ->
+            new ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Order not found"
+            )
+        );
+
+    // Idempotent cancellation
+    if (order.getStatus() == OrderStatus.CANCELLED) {
+
+        return OrderResponse.from(order);
+    }
+
+    if (
+        order.getStatus() != OrderStatus.OPEN &&
+        order.getStatus() != OrderStatus.PARTIALLY_FILLED
     ) {
 
-        validateTraderForUpdate(userId);
-
-        Order order = orderRepository
-            .findByIdAndUserIdForUpdate(
-                orderId,
-                userId
-            )
-            .orElseThrow(() ->
-                new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Order not found"
-                )
-            );
-
-        // Idempotent cancellation
-        if (order.getStatus() == OrderStatus.CANCELLED) {
-
-            return OrderResponse.from(order);
-        }
-
-        if (
-            order.getStatus() != OrderStatus.OPEN &&
-            order.getStatus() != OrderStatus.PARTIALLY_FILLED
-        ) {
-
-            throw new ResponseStatusException(
-                HttpStatus.CONFLICT,
-                "Order cannot be cancelled"
-            );
-        }
-
-        // Release remaining reserved assets
-        releaseOrderAssets(order);
-
-        order.setStatus(OrderStatus.CANCELLED);
-
-        return OrderResponse.from(
-            orderRepository.saveAndFlush(order)
+        throw new ResponseStatusException(
+            HttpStatus.CONFLICT,
+            "Order cannot be cancelled"
         );
     }
+
+    // Release remaining reserved assets
+    releaseOrderAssets(order);
+
+    order.setStatus(OrderStatus.CANCELLED);
+
+    Order cancelledOrder =
+        orderRepository.saveAndFlush(order);
+
+    // Publish real-time cancellation update.
+
+    eventPublisher.publishEvent(
+
+        new ExchangeUpdateEvent(
+
+            cancelledOrder.getStockId(),
+
+            Set.of(cancelledOrder.getUserId()),
+
+            Set.of(cancelledOrder.getId()),
+
+            false
+        )
+    );
+
+    return OrderResponse.from(cancelledOrder);
+}
 
 
     // ==============================
@@ -554,7 +634,7 @@ public class OrderService {
                     RoundingMode.UNNECESSARY
                 );
 
-            if (normalizedPrice.precision() > 17) {
+            if (normalizedPrice.precision() > 14) {
 
                 throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,

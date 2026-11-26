@@ -14,6 +14,7 @@ import com.tradex.exchange.order.model.OrderStatus;
 import com.tradex.exchange.order.model.OrderType;
 
 import com.tradex.exchange.order.model.Order;
+import com.tradex.exchange.order.model.OrderSide;
 
 public interface OrderRepository
         extends JpaRepository<Order, Long> {
@@ -54,4 +55,27 @@ public interface OrderRepository
         @Param("orderId") Long orderId,
         @Param("userId") Long userId
     );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+@Query("""
+    SELECT o FROM Order o
+    WHERE o.id = :orderId
+""")
+Optional<Order> findByIdForUpdate(
+    @Param("orderId") Long orderId
+);
+
+List<Order>
+findByStockIdAndSideAndStatusInAndOrderTypeOrderByCreatedAtAscIdAsc(
+
+    Long stockId,
+
+    OrderSide side,
+
+    List<OrderStatus> statuses,
+
+    OrderType orderType
+
+);
+
 }

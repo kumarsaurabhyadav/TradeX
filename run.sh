@@ -16,3 +16,6 @@ set +a
 echo "Starting TradeX Backend..."
 
 exec mvn spring-boot:run
+
+
+# for running server./Run.sh

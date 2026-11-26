@@ -21,6 +21,7 @@ import com.tradex.exchange.stock.model.Stock;
 import com.tradex.exchange.stock.repository.StockRepository;
 
 import com.tradex.exchange.user.repository.UserRepository;
+import com.tradex.exchange.portfolio.dto.PortfolioSettlementResponse;
 
 import lombok.RequiredArgsConstructor;
 
@@ -117,19 +118,19 @@ public class PortfolioService {
             .toList();
 
         List<Long> stockIds = holdings.stream()
-            .map(Holding::getStockId)
+            .map(holding -> holding.getStockId())
             .distinct()
             .toList();
 
         Map<Long, Stock> stocks =
             stockRepository.findAllById(stockIds)
-                .stream()
-                .collect(
-                    Collectors.toMap(
-                        Stock::getId,
-                        Function.identity()
-                    )
-                );
+            .stream()
+            .collect(
+            Collectors.toMap(
+                stock -> stock.getId(),
+                Function.identity()
+            )
+        );
 
         return holdings.stream()
             .map(holding -> {
@@ -429,6 +430,192 @@ public class PortfolioService {
         holdingRepository.save(holding);
     }
 
+// ==============================
+// ATOMIC PORTFOLIO SETTLEMENT
+// ==============================
+
+@Transactional
+public PortfolioSettlementResponse settleTrade(
+
+    Long buyerId,
+
+    Long sellerId,
+
+    Long stockId,
+
+    long executionQuantity,
+
+    BigDecimal executionPrice
+
+) {
+
+    // ==============================
+    // 1. VALIDATE TRADE DETAILS
+    // ==============================
+
+    if (
+        buyerId == null ||
+        sellerId == null ||
+        stockId == null
+    ) {
+
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            "Buyer, seller and stock are required"
+        );
+    }
+
+    if (buyerId.equals(sellerId)) {
+
+        throw new ResponseStatusException(
+            HttpStatus.CONFLICT,
+            "Self-trading is not allowed"
+        );
+    }
+
+    validateQuantity(executionQuantity);
+
+    if (
+        executionPrice == null ||
+        executionPrice.signum() <= 0
+    ) {
+
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            "Execution price must be positive"
+        );
+    }
+
+    try {
+
+        executionPrice = executionPrice.setScale(
+            2,
+            RoundingMode.UNNECESSARY
+        );
+
+    } catch (ArithmeticException exception) {
+
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            "Invalid execution price precision"
+        );
+    }
+
+    if (executionPrice.precision() > 14) {
+
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            "Execution price exceeds supported limit"
+        );
+    }
+
+
+    // ==============================
+    // 2. DETERMINISTIC USER LOCKING
+    // ==============================
+
+    Long firstUserId =
+        Math.min(buyerId, sellerId);
+
+    Long secondUserId =
+        Math.max(buyerId, sellerId);
+
+    lockUser(firstUserId);
+
+    lockUser(secondUserId);
+
+
+    // ==============================
+    // 3. VALIDATE STOCK
+    // ==============================
+
+    getStock(stockId);
+
+
+    // ==============================
+    // 4. DEDUCT SELLER SHARES
+    // ==============================
+
+    deductLockedShares(
+        sellerId,
+        stockId,
+        executionQuantity
+    );
+
+
+    // ==============================
+    // 5. CREDIT BUYER SHARES
+    // ==============================
+
+    creditShares(
+        buyerId,
+        stockId,
+        executionQuantity,
+        executionPrice
+    );
+
+
+    // ==============================
+    // 6. FLUSH DATABASE CHANGES
+    // ==============================
+
+    holdingRepository.flush();
+
+
+    // ==============================
+    // 7. FETCH UPDATED HOLDINGS
+    // ==============================
+
+    Holding buyerHolding =
+        getHoldingForUpdate(
+            buyerId,
+            stockId
+        );
+
+    Holding sellerHolding =
+        getHoldingForUpdate(
+            sellerId,
+            stockId
+        );
+
+
+    // ==============================
+    // 8. RETURN SETTLEMENT RESPONSE
+    // ==============================
+
+    return new PortfolioSettlementResponse(
+
+        stockId,
+
+        buyerId,
+
+        sellerId,
+
+        executionQuantity,
+
+        executionPrice,
+
+        buyerHolding.getId(),
+
+        sellerHolding.getId(),
+
+        buyerHolding.getAvailableQuantity(),
+
+        buyerHolding.getLockedQuantity(),
+
+        buyerHolding.getTotalQuantity(),
+
+        buyerHolding.getAverageBuyPrice(),
+
+        sellerHolding.getAvailableQuantity(),
+
+        sellerHolding.getLockedQuantity(),
+
+        sellerHolding.getTotalQuantity(),
+
+        sellerHolding.getAverageBuyPrice()
+    );
+}
 
     // ==============================
     // HELPER METHODS

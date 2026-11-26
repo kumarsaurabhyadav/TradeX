@@ -11,7 +11,6 @@ import org.springframework.security.authentication.dao.DaoAuthenticationProvider
 
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -27,8 +26,7 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
     public SecurityConfig(
-        JwtAuthenticationFilter jwtAuthenticationFilter
-    ) {
+            JwtAuthenticationFilter jwtAuthenticationFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
     }
 
@@ -40,12 +38,10 @@ public class SecurityConfig {
 
     @Bean
     public AuthenticationManager authenticationManager(
-        CustomUserDetailsService userDetailsService,
-        PasswordEncoder passwordEncoder
-    ) {
+            CustomUserDetailsService userDetailsService,
+            PasswordEncoder passwordEncoder) {
 
-        DaoAuthenticationProvider provider =
-            new DaoAuthenticationProvider(userDetailsService);
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
 
         provider.setPasswordEncoder(passwordEncoder);
 
@@ -54,150 +50,159 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(
-        HttpSecurity http
-    ) throws Exception {
+            HttpSecurity http) throws Exception {
 
         http
-            .csrf(AbstractHttpConfigurer::disable)
+                .csrf(csrf -> csrf.disable())
 
-            .formLogin(AbstractHttpConfigurer::disable)
+                .formLogin(form -> form.disable())
 
-            .httpBasic(AbstractHttpConfigurer::disable)
+                .httpBasic(basic -> basic.disable())
 
-            .sessionManagement(session ->
-                session.sessionCreationPolicy(
-                    SessionCreationPolicy.STATELESS
-                )
-            )
+                .sessionManagement(session -> session.sessionCreationPolicy(
+                        SessionCreationPolicy.STATELESS))
 
-            .authorizeHttpRequests(auth -> auth
+                .authorizeHttpRequests(auth -> auth
 
-                // Public endpoints
-                .requestMatchers(
-                    HttpMethod.POST,
-                    "/api/v1/auth/register",
-                    "/api/v1/auth/login"
-                ).permitAll()
+                        // Public endpoints
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/auth/register",
+                                "/api/v1/auth/login")
+                        .permitAll()
 
-                .requestMatchers(
-                    HttpMethod.GET,
-                    "/api/v1/health",
-                    "/api/v1/info",
-                    "/actuator/health",
-                    "/actuator/health/**"
-                ).permitAll()
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/health",
+                                "/api/v1/info",
+                                "/actuator/health",
+                                "/actuator/health/**")
+                        .permitAll()
 
-                // Public stock market data
-                .requestMatchers(
-                    HttpMethod.GET,
-                    "/api/v1/stocks",
-                    "/api/v1/stocks/**"
-                ).permitAll()
+                        // Public stock market data
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/stocks",
+                                "/api/v1/stocks/**")
+                        .permitAll()
 
-                // Admin-only stock management
-                .requestMatchers(
-                    HttpMethod.POST,
-                    "/api/v1/stocks/**",
-                    "/api/v1/stocks"
-                ).hasRole("ADMIN")
+                        // Admin-only stock management
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/stocks/**",
+                                "/api/v1/stocks")
+                        .hasRole("ADMIN")
 
-                .requestMatchers(
-                    HttpMethod.PUT,
-                    "/api/v1/stocks/**"
-                ).hasRole("ADMIN")
+                        .requestMatchers(
+                                HttpMethod.PUT,
+                                "/api/v1/stocks/**")
+                        .hasRole("ADMIN")
 
-                .requestMatchers(
-                    HttpMethod.PATCH,
-                    "/api/v1/stocks/**"
-                ).hasRole("ADMIN")
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/v1/stocks/**")
+                        .hasRole("ADMIN")
 
-                .requestMatchers(
-                    HttpMethod.DELETE,
-                    "/api/v1/stocks/**"
-                ).hasRole("ADMIN")
+                        .requestMatchers(
+                                HttpMethod.DELETE,
+                                "/api/v1/stocks/**")
+                        .hasRole("ADMIN")
 
-                // User profile
-                .requestMatchers(
-                    "/api/v1/users/me"
-                ).authenticated()
+                        // User profile
+                        .requestMatchers(
+                                "/api/v1/users/me")
+                        .authenticated()
 
-                // Admin user management
-                .requestMatchers(
-                    "/api/v1/users/**"
-                ).hasRole("ADMIN")
+                        // Admin user management
+                        .requestMatchers(
+                                "/api/v1/users/**")
+                        .hasRole("ADMIN")
 
-                // Trader wallet access
-                .requestMatchers(
-                HttpMethod.GET,
-                "/api/v1/wallet"
-                ).hasRole("TRADER")
+                        // Trader wallet access
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/wallet")
+                        .hasRole("TRADER")
 
-                // Financial ledger access
-                .requestMatchers(
-                HttpMethod.GET,
-                "/api/v1/ledger/**"
-                ).hasRole("TRADER")
+                        // Financial ledger access
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/ledger/**")
+                        .hasRole("TRADER")
 
-                // Trader order management
-                .requestMatchers(
-                 HttpMethod.POST,
-                "/api/v1/orders",
-                "/api/v1/orders/*/cancel"
-                ).hasRole("TRADER")
+                        // Trader order management
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/orders",
+                                "/api/v1/orders/*/cancel")
+                        .hasRole("TRADER")
 
-                .requestMatchers(
-                HttpMethod.GET,
-                "/api/v1/orders",
-                "/api/v1/orders/*"
-                ).hasRole("TRADER")
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/orders",
+                                "/api/v1/orders/*")
+                        .hasRole("TRADER")
 
-                // Trader portfolio access
-                .requestMatchers(
-                HttpMethod.GET,
-                "/api/v1/portfolio",
-                "/api/v1/portfolio/**"
-                ).hasRole("TRADER")
+                        // Trader portfolio access
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/portfolio",
+                                "/api/v1/portfolio/**")
+                        .hasRole("TRADER")
 
-                // Public market depth access
-                .requestMatchers(
-                HttpMethod.GET,
-                "/api/v1/orderbook/**"
-                ).permitAll()
+                        // Public market depth access
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/orderbook/**")
+                        .permitAll()
 
-                .anyRequest().denyAll()
-            )
+                        // Public market trade history
 
-            .exceptionHandling(exception -> exception
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/trades/market/**")
+                        .permitAll()
 
-                .authenticationEntryPoint(
-                    (request, response, error) -> {
+                        // Private trader trade history
 
-                        response.setStatus(401);
-                        response.setContentType("application/json");
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/trades/**")
+                        .hasRole("TRADER")
 
-                        response.getWriter().write(
-                            "{\"status\":401,\"message\":\"Unauthorized\"}"
-                        );
-                    }
-                )
+                        // WebSocket handshake
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/ws")
+                        .permitAll()
 
-                .accessDeniedHandler(
-                    (request, response, error) -> {
+                        .anyRequest().denyAll())
 
-                        response.setStatus(403);
-                        response.setContentType("application/json");
+                .exceptionHandling(exception -> exception
 
-                        response.getWriter().write(
-                            "{\"status\":403,\"message\":\"Access denied\"}"
-                        );
-                    }
-                )
-            )
+                        .authenticationEntryPoint(
+                                (request, response, error) -> {
 
-            .addFilterBefore(
-                jwtAuthenticationFilter,
-                UsernamePasswordAuthenticationFilter.class
-            );
+                                    response.setStatus(401);
+                                    response.setContentType("application/json");
+
+                                    response.getWriter().write(
+                                            "{\"status\":401,\"message\":\"Unauthorized\"}");
+                                })
+
+                        .accessDeniedHandler(
+                                (request, response, error) -> {
+
+                                    response.setStatus(403);
+                                    response.setContentType("application/json");
+
+                                    response.getWriter().write(
+                                            "{\"status\":403,\"message\":\"Access denied\"}");
+                                }))
+
+                .addFilterBefore(
+                        jwtAuthenticationFilter,
+                        UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
