@@ -1,97 +1,75 @@
-import {
-
-  useQuery,
-
-  useMutation,
-
-  useQueryClient,
-
-} from '@tanstack/react-query';
-
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
-
   getMarketQuote,
-
   getMarketInstrument,
-
   getHistoricalCandles,
-
   getLatestMarketTick,
-
   getAllMarketTicks,
-
   getMarketStreamStatus,
-
   connectMarketProvider,
-
   connectMarketStream,
-
   disconnectMarketStream,
-
   subscribeMarketInstrument,
-
   unsubscribeMarketInstrument,
-
   searchMarketInstruments,
-
   getBatchMarketQuotes,
-
-} from './marketDataApi';
+} from "./marketDataApi";
 
 import {
   normalizeMarketSymbols,
   MAX_BATCH_QUOTE_SYMBOLS,
-} from './marketSymbolUtils';
+} from "./marketSymbolUtils";
 
+import { marketDataKeys } from "./marketDataKeys";
 
-import { marketDataKeys } from './marketDataKeys';
+import { DEFAULT_CANDLE_INTERVAL } from "./marketDataConstants";
 
-import { DEFAULT_CANDLE_INTERVAL } from './marketDataConstants';
-
+import { isMarketOpen } from "./marketSessionUtils";
 
 function hasSymbol(symbol) {
-
-  return typeof symbol === 'string' &&
-    Boolean(symbol.trim());
+  return typeof symbol === "string" && Boolean(symbol.trim());
 }
 
-
 function retryMarketRequest(failureCount, error) {
-
   const status = error.response?.status;
 
   if (status >= 400 && status < 500) {
-
     return false;
-
   }
 
   return failureCount < 1;
 }
 
-
 // ==============================
 // STOCK QUOTE
 // ==============================
 
-export function useMarketQuote(symbol) {
-
+export function useMarketQuote(symbol, { enablePolling = false } = {}) {
   return useQuery({
-
     queryKey: marketDataKeys.quote(symbol),
 
-    queryFn: ({ signal }) =>
-      getMarketQuote(symbol, signal),
+    queryFn: ({ signal }) => getMarketQuote(symbol, signal),
 
     enabled: hasSymbol(symbol),
 
-    staleTime: 30_000,
+    staleTime: 10_000,
 
-    refetchOnWindowFocus: false,
+    refetchInterval: () => {
+      if (!enablePolling || !isMarketOpen()) {
+        return false;
+      }
+
+      return 15_000;
+    },
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: true,
+
+    refetchOnReconnect: true,
 
     retry: retryMarketRequest,
-
   });
 }
 
@@ -100,77 +78,62 @@ export function useMarketQuote(symbol) {
 // ==========================================
 
 export function useBatchMarketQuotes(
-
   symbols = [],
-
   {
-
     enabled = true,
-
     refreshInterval = false,
-
   } = {}
-
 ) {
-
   const normalizedSymbols =
     normalizeMarketSymbols(symbols);
 
-
   const hasValidSymbols =
-
     normalizedSymbols.length > 0 &&
-
     normalizedSymbols.length <=
       MAX_BATCH_QUOTE_SYMBOLS;
 
-
   return useQuery({
-
     queryKey:
-      marketDataKeys.batchQuotes(normalizedSymbols),
+      marketDataKeys.batchQuotes(
+        normalizedSymbols
+      ),
 
     queryFn: ({ signal }) =>
-
       getBatchMarketQuotes(
-
         normalizedSymbols,
-
         signal
       ),
 
-    enabled: enabled && hasValidSymbols,
+    enabled:
+      enabled && hasValidSymbols,
 
     staleTime: 10_000,
 
-    gcTime: 5 * 60 * 1000,
+    gcTime: 5 * 60_000,
 
-    refetchOnWindowFocus: false,
+    refetchOnMount: true,
 
-    refetchOnReconnect: false,
+    refetchOnWindowFocus: true,
+
+    refetchOnReconnect: true,
 
     refetchInterval: refreshInterval,
 
     refetchIntervalInBackground: false,
 
     retry: false,
-
   });
 }
-
 
 // ==============================
 // STOCK INSTRUMENT
 // ==============================
 
 export function useMarketInstrument(symbol) {
-
   return useQuery({
-
     queryKey: marketDataKeys.instrument(symbol),
 
-    queryFn: ({ signal }) =>
-      getMarketInstrument(symbol, signal),
+    queryFn: ({ signal }) => getMarketInstrument(symbol, signal),
 
     enabled: hasSymbol(symbol),
 
@@ -179,7 +142,6 @@ export function useMarketInstrument(symbol) {
     gcTime: 1000 * 60 * 60,
 
     retry: retryMarketRequest,
-
   });
 }
 
@@ -194,12 +156,7 @@ export function useHistoricalCandles({
   to,
 }) {
   return useQuery({
-    queryKey: marketDataKeys.history(
-      symbol,
-      interval,
-      from,
-      to
-    ),
+    queryKey: marketDataKeys.history(symbol, interval, from, to),
 
     queryFn: ({ signal }) =>
       getHistoricalCandles({
@@ -210,10 +167,7 @@ export function useHistoricalCandles({
         signal,
       }),
 
-    enabled:
-      hasSymbol(symbol) &&
-      Boolean(from) &&
-      Boolean(to),
+    enabled: hasSymbol(symbol) && Boolean(from) && Boolean(to),
 
     // Historical data remains fresh for 60 seconds.
     staleTime: 60_000,
@@ -222,15 +176,17 @@ export function useHistoricalCandles({
     gcTime: 30 * 60 * 1000,
 
     // Prevent unnecessary automatic requests.
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
 
-    refetchOnReconnect: false,
+    refetchOnReconnect: true,
 
-    refetchOnMount: false,
+    refetchOnMount: true,
 
-    refetchInterval: false,
+    refetchInterval: () => {
+      return isMarketOpen() ? 60_000 : false;
+    },
 
-    retryOnMount: false,
+    refetchIntervalInBackground: false,
 
     // Prevent retry flooding during provider failures.
     retry: false,
@@ -240,12 +196,7 @@ export function useHistoricalCandles({
     placeholderData: (previousData, previousQuery) => {
       const previousKey = previousQuery?.queryKey;
 
-      const currentKey = marketDataKeys.history(
-        symbol,
-        interval,
-        from,
-        to
-      );
+      const currentKey = marketDataKeys.history(symbol, interval, from, to);
 
       if (
         previousKey?.[2] === currentKey[2] &&
@@ -264,13 +215,10 @@ export function useHistoricalCandles({
 // ==============================
 
 export function useLatestMarketTick(symbol) {
-
   return useQuery({
-
     queryKey: marketDataKeys.tick(symbol),
 
-    queryFn: ({ signal }) =>
-      getLatestMarketTick(symbol, signal),
+    queryFn: ({ signal }) => getLatestMarketTick(symbol, signal),
 
     enabled: hasSymbol(symbol),
 
@@ -279,7 +227,6 @@ export function useLatestMarketTick(symbol) {
     refetchOnWindowFocus: false,
 
     retry: retryMarketRequest,
-
   });
 }
 
@@ -288,19 +235,13 @@ export function useLatestMarketTick(symbol) {
 // ==============================
 
 export function useMarketInstruments({
-  search = '',
+  search = "",
   page = 0,
   size = 20,
   enabled = true,
 } = {}) {
-
   return useQuery({
-
-    queryKey: marketDataKeys.instrumentSearch(
-      search,
-      page,
-      size
-    ),
+    queryKey: marketDataKeys.instrumentSearch(search, page, size),
 
     queryFn: ({ signal }) =>
       searchMarketInstruments({
@@ -321,46 +262,36 @@ export function useMarketInstruments({
     refetchInterval: false,
 
     retry: retryMarketRequest,
-
   });
 }
-
 
 // ==============================
 // ALL TICKS
 // ==============================
 
 export function useAllMarketTicks(enabled = true) {
-
   return useQuery({
-
     queryKey: marketDataKeys.allTicks(),
 
-    queryFn: ({ signal }) =>
-      getAllMarketTicks(signal),
+    queryFn: ({ signal }) => getAllMarketTicks(signal),
 
     enabled,
 
     staleTime: 5_000,
 
     retry: retryMarketRequest,
-
   });
 }
-
 
 // ==============================
 // ADMIN STREAM STATUS
 // ==============================
 
 export function useMarketStreamStatus(enabled = false) {
-
   return useQuery({
-
     queryKey: marketDataKeys.streamStatus(),
 
-    queryFn: ({ signal }) =>
-      getMarketStreamStatus(signal),
+    queryFn: ({ signal }) => getMarketStreamStatus(signal),
 
     enabled,
 
@@ -369,114 +300,74 @@ export function useMarketStreamStatus(enabled = false) {
     refetchInterval: enabled ? 10_000 : false,
 
     retry: false,
-
   });
 }
-
 
 // ==============================
 // ADMIN STREAM ACTIONS
 // ==============================
 
 export function useMarketStreamActions() {
-
   const queryClient = useQueryClient();
 
   const invalidateStatus = () =>
-
     queryClient.invalidateQueries({
-
       queryKey: marketDataKeys.streamStatus(),
-
     });
 
-
   const connectProvider = useMutation({
-
     mutationFn: connectMarketProvider,
-
   });
 
-
   const connectStream = useMutation({
-
     mutationFn: connectMarketStream,
 
     onSuccess: invalidateStatus,
-
   });
 
-
   const disconnectStream = useMutation({
-
     mutationFn: disconnectMarketStream,
 
     onSuccess: async () => {
-
       queryClient.removeQueries({
-
-        queryKey: [
-          ...marketDataKeys.all,
-          'tick',
-        ],
-
+        queryKey: [...marketDataKeys.all, "tick"],
       });
 
       queryClient.setQueryData(
-
         marketDataKeys.allTicks(),
 
-        {}
-
+        {},
       );
 
       await invalidateStatus();
-
     },
-
   });
 
-
   const subscribeInstrument = useMutation({
-
     mutationFn: subscribeMarketInstrument,
 
     onSuccess: invalidateStatus,
-
   });
 
-
   const unsubscribeInstrument = useMutation({
-
     mutationFn: unsubscribeMarketInstrument,
 
     onSuccess: async (_, symbol) => {
-
       queryClient.removeQueries({
-
         queryKey: marketDataKeys.tick(symbol),
-
       });
 
       await Promise.all([
-
         invalidateStatus(),
 
         queryClient.invalidateQueries({
-
           queryKey: marketDataKeys.allTicks(),
-
         }),
-
       ]);
-
     },
-
   });
 
-
   return {
-
     connectProvider,
 
     connectStream,
@@ -486,6 +377,5 @@ export function useMarketStreamActions() {
     subscribeInstrument,
 
     unsubscribeInstrument,
-
   };
 }

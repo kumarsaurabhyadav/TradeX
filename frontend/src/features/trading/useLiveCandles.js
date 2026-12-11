@@ -9,6 +9,11 @@ import {
   isValidLiveTick,
 } from './chartUtils';
 
+const EMPTY_CANDLES = [];
+
+function getLastCandle(candles) {
+  return candles[candles.length - 1] ?? null;
+}
 
 function createAggregationState(
   symbol,
@@ -20,10 +25,9 @@ function createAggregationState(
     intervalSeconds,
     historicalCandles,
 
-    currentCandle:
-      historicalCandles[
-        historicalCandles.length - 1
-      ] ?? null,
+    currentCandle: getLastCandle(
+      historicalCandles
+    ),
 
     liveCandle: null,
 
@@ -31,13 +35,68 @@ function createAggregationState(
   };
 }
 
+function reconcileHistoricalCandles(
+  state,
+  historicalCandles
+) {
+  const historicalCandle =
+    getLastCandle(historicalCandles);
+
+  const currentCandle = state.currentCandle;
+
+  let mergedCandle = currentCandle;
+  let liveCandle = state.liveCandle;
+
+  if (!currentCandle) {
+    mergedCandle = historicalCandle;
+  } else if (historicalCandle) {
+    if (
+      historicalCandle.time >
+      currentCandle.time
+    ) {
+      mergedCandle = historicalCandle;
+      liveCandle = null;
+    } else if (
+      historicalCandle.time ===
+      currentCandle.time
+    ) {
+      mergedCandle = state.liveCandle
+        ? {
+            ...historicalCandle,
+
+            high: Math.max(
+              historicalCandle.high,
+              currentCandle.high
+            ),
+
+            low: Math.min(
+              historicalCandle.low,
+              currentCandle.low
+            ),
+
+            close: currentCandle.close,
+          }
+        : historicalCandle;
+
+      if (state.liveCandle) {
+        liveCandle = mergedCandle;
+      }
+    }
+  }
+
+  return {
+    ...state,
+    historicalCandles,
+    currentCandle: mergedCandle,
+    liveCandle,
+  };
+}
 
 export function useLiveCandles({
   symbol,
   intervalSeconds,
-  historicalCandles,
+  historicalCandles = EMPTY_CANDLES,
 }) {
-
   const {
     tick,
     instrument,
@@ -45,8 +104,10 @@ export function useLiveCandles({
     isFreshTick,
     connectionStatus,
     price,
+    source,
+    tickAgeMs,
+    isPriceStale,
   } = useLiveMarketPrice(symbol);
-
 
   const [aggregation, setAggregation] =
     useState(() =>
@@ -57,14 +118,12 @@ export function useLiveCandles({
       )
     );
 
-
-  // Reset aggregation when chart context changes.
+  // Reset only when the actual chart context changes.
 
   const contextChanged =
     aggregation.symbol !== symbol ||
-    aggregation.intervalSeconds !== intervalSeconds ||
-    aggregation.historicalCandles !== historicalCandles;
-
+    aggregation.intervalSeconds !==
+      intervalSeconds;
 
   let currentState = contextChanged
     ? createAggregationState(
@@ -74,96 +133,102 @@ export function useLiveCandles({
       )
     : aggregation;
 
+  // Merge refreshed historical data without
+  // unnecessarily resetting the live candle.
 
-  // Validate incoming market tick.
+  if (
+    currentState.historicalCandles !==
+    historicalCandles
+  ) {
+    currentState =
+      reconcileHistoricalCandles(
+        currentState,
+        historicalCandles
+      );
+  }
+
+  // Historical candles are not required
+  // to process a valid live tick.
 
   const canProcessTick =
     isConnected &&
     isFreshTick &&
-    historicalCandles.length > 0 &&
     instrument &&
     isValidLiveTick(tick) &&
     tick.exchange === instrument.exchange &&
     String(tick.symbolToken) ===
       String(instrument.token);
 
-
   if (canProcessTick) {
-
     const exchangeTime = Date.parse(
       tick.exchangeTimestamp
     );
 
+    const parsedReceivedTime = Date.parse(
+      tick.receivedAt
+    );
+
     const receivedTime =
-      Date.parse(tick.receivedAt) || 0;
+      Number.isFinite(parsedReceivedTime)
+        ? parsedReceivedTime
+        : 0;
 
     const previousTick =
       currentState.lastTick;
 
-
-    // Reject duplicate and out-of-order ticks.
-
     const isNewTick =
       !previousTick ||
-      exchangeTime > previousTick.exchangeTime ||
+      exchangeTime >
+        previousTick.exchangeTime ||
       (
-        exchangeTime === previousTick.exchangeTime &&
-        receivedTime > previousTick.receivedTime
+        exchangeTime ===
+          previousTick.exchangeTime &&
+        receivedTime >
+          previousTick.receivedTime
       );
-
 
     if (isNewTick) {
-
-      const updatedCandle = aggregateLiveCandle(
-        currentState.currentCandle,
-        tick,
-        intervalSeconds
-      );
-
-
-      currentState = {
-        ...currentState,
-
-        lastTick: {
-          exchangeTime,
-          receivedTime,
-        },
-
-        currentCandle:
-          updatedCandle ??
+      const updatedCandle =
+        aggregateLiveCandle(
           currentState.currentCandle,
+          tick,
+          intervalSeconds
+        );
 
-        liveCandle:
-          updatedCandle ??
-          currentState.liveCandle,
-      };
+      if (updatedCandle) {
+        currentState = {
+          ...currentState,
+
+          currentCandle: updatedCandle,
+
+          liveCandle: updatedCandle,
+
+          lastTick: {
+            exchangeTime,
+            receivedTime,
+          },
+        };
+      }
     }
   }
-
-
-  // Synchronize state only when aggregation changes.
 
   if (currentState !== aggregation) {
     setAggregation(currentState);
   }
 
-
   return {
     liveCandle: currentState.liveCandle,
 
-    price,
-
-    isConnected,
-
-    isFreshTick,
-
-    connectionStatus,
-
     latestCandle:
-      currentState.liveCandle ??
-      historicalCandles[
-        historicalCandles.length - 1
-      ] ??
-      null,
+      currentState.currentCandle ??
+      getLastCandle(historicalCandles),
+
+    price,
+    source,
+    tickAgeMs,
+    isPriceStale,
+    isConnected,
+    isFreshTick,
+    connectionStatus,
   };
-}
+} 

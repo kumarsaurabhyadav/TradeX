@@ -19,9 +19,11 @@ import PortfolioSummary from '../../features/papertrading/PortfolioSummary';
 
 import HoldingsTable from '../../features/papertrading/HoldingsTable';
 
+import PortfolioLiveStatus from '../../features/papertrading/PortfolioLiveStatus';
+
 import {
-  usePaperPortfolio,
-} from '../../features/papertrading/usePaperPortfolio';
+  useLivePaperPortfolio,
+} from '../../features/papertrading/useLivePaperPortfolio';
 
 import {
   usePaperWallet,
@@ -29,7 +31,6 @@ import {
 
 import {
   formatCurrency,
-  isRegularMarketSession,
 } from '../../features/papertrading/paperTradingUtils';
 
 import {
@@ -61,27 +62,125 @@ const SORT_OPTIONS = [
 
 
 // ==========================================
+// TIMESTAMP FORMATTING
+// ==========================================
+
+function formatTimestamp(value) {
+
+  if (!value) {
+    return null;
+  }
+
+  const timestamp = new Date(value);
+
+  if (!Number.isFinite(timestamp.getTime())) {
+    return null;
+  }
+
+  return timestamp.toLocaleString('en-IN', {
+
+    timeZone: 'Asia/Kolkata',
+
+  });
+}
+
+
+// ==========================================
+// SAFE NUMBER COMPARISON
+// ==========================================
+
+function compareNumbers(
+  first,
+  second,
+  descending = true
+) {
+
+  const a =
+    first == null || first === ''
+      ? NaN
+      : Number(first);
+
+  const b =
+    second == null || second === ''
+      ? NaN
+      : Number(second);
+
+  const validA = Number.isFinite(a);
+
+  const validB = Number.isFinite(b);
+
+  // Unavailable values remain at the bottom.
+
+  if (!validA && !validB) {
+    return 0;
+  }
+
+  if (!validA) {
+    return 1;
+  }
+
+  if (!validB) {
+    return -1;
+  }
+
+  return descending
+    ? b - a
+    : a - b;
+}
+
+
+// ==========================================
 // PORTFOLIO PAGE
 // ==========================================
 
 export default function PortfolioPage() {
+
+  // ==========================================
+  // LOCAL STATE
+  // ==========================================
 
   const [search, setSearch] = useState('');
 
   const [sortBy, setSortBy] = useState('SYMBOL');
 
 
-  const portfolioQuery = usePaperPortfolio();
+  // ==========================================
+  // PORTFOLIO AND WALLET QUERIES
+  // ==========================================
+
+  const portfolioQuery = useLivePaperPortfolio();
 
   const walletQuery = usePaperWallet();
-
 
   const portfolio = portfolioQuery.data;
 
   const wallet = walletQuery.data;
 
-  const marketOpen = isRegularMarketSession();
 
+  // ==========================================
+  // MARKET SESSION
+  // ==========================================
+
+  const marketOpen = portfolioQuery.isMarketOpen;
+
+  const marketSession = portfolioQuery.marketSession;
+
+  const marketSessionLabel =
+
+    marketSession === 'OPEN'
+
+      ? 'Regular Market Session'
+
+      : marketSession === 'PRE_MARKET'
+
+        ? 'Pre-Market Session'
+
+        : 'Market Closed';
+
+
+  // ==========================================
+  // REFRESH STATE
+  // ==========================================
 
   const isRefreshing =
 
@@ -101,108 +200,155 @@ export default function PortfolioPage() {
     const keyword = search.trim().toUpperCase();
 
 
-    const result = holdings.filter(holding => {
+    // Filter holdings by symbol or company name.
+
+    const result = holdings.filter((holding) => {
+
+      const symbol = String(
+        holding.symbol ?? ''
+      ).toUpperCase();
+
+      const companyName = String(
+        holding.companyName ?? ''
+      ).toUpperCase();
 
       return (
 
-        holding.symbol
-          ?.toUpperCase()
-          .includes(keyword)
+        symbol.includes(keyword) ||
 
-        ||
-
-        holding.companyName
-          ?.toUpperCase()
-          .includes(keyword)
+        companyName.includes(keyword)
 
       );
+
     });
 
+
+    // Sort filtered holdings.
 
     return result.sort((first, second) => {
 
-      if (sortBy === 'INVESTED') {
+      switch (sortBy) {
 
-        return Number(second.investedValue) -
-               Number(first.investedValue);
+        case 'INVESTED':
+
+          return compareNumbers(
+
+            first.investedValue,
+
+            second.investedValue
+
+          );
+
+
+        case 'VALUE':
+
+          return compareNumbers(
+
+            first.currentValue,
+
+            second.currentValue
+
+          );
+
+
+        case 'PROFIT':
+
+          return compareNumbers(
+
+            first.unrealizedPnl,
+
+            second.unrealizedPnl
+
+          );
+
+
+        case 'LOSS':
+
+          return compareNumbers(
+
+            first.unrealizedPnl,
+
+            second.unrealizedPnl,
+
+            false
+
+          );
+
+
+        case 'SYMBOL':
+
+        default:
+
+          return String(
+
+            first.symbol ?? ''
+
+          ).localeCompare(
+
+            String(second.symbol ?? '')
+
+          );
+
       }
-
-
-      if (sortBy === 'VALUE') {
-
-        if (first.currentValue == null) {
-          return second.currentValue == null ? 0 : 1;
-        }
-
-        if (second.currentValue == null) {
-          return -1;
-        }
-
-        return Number(second.currentValue) -
-               Number(first.currentValue);
-      }
-
-
-      if (
-        sortBy === 'PROFIT' ||
-        sortBy === 'LOSS'
-      ) {
-
-        if (first.unrealizedPnl == null) {
-          return second.unrealizedPnl == null ? 0 : 1;
-        }
-
-        if (second.unrealizedPnl == null) {
-          return -1;
-        }
-
-        const difference =
-          Number(first.unrealizedPnl) -
-          Number(second.unrealizedPnl);
-
-        return sortBy === 'PROFIT'
-          ? -difference
-          : difference;
-      }
-
-
-      return first.symbol.localeCompare(
-        second.symbol
-      );
 
     });
 
-  }, [portfolio, search, sortBy]);
+  }, [
+    portfolio?.holdings,
+    search,
+    sortBy,
+  ]);
 
 
   // ==========================================
-  // REFRESH PORTFOLIO
+  // REFRESH PORTFOLIO AND WALLET
   // ==========================================
 
-  function handleRefresh() {
+  async function handleRefresh() {
 
-    portfolioQuery.refetch();
+    if (isRefreshing) {
+      return;
+    }
 
-    walletQuery.refetch();
+    await Promise.allSettled([
+
+      portfolioQuery.refetch(),
+
+      walletQuery.refetch(),
+
+    ]);
+
   }
 
 
-  const calculatedAt = portfolio?.calculatedAt
+  // ==========================================
+  // VALUATION TIMESTAMPS
+  // ==========================================
 
-    ? new Date(
-        portfolio.calculatedAt
-      ).toLocaleString('en-IN', {
+  const calculatedAt = formatTimestamp(
 
-        timeZone: 'Asia/Kolkata',
+    portfolio?.calculatedAt
 
-      })
+  );
 
-    : null;
+  const liveCalculatedAt = formatTimestamp(
 
+    portfolio?.clientCalculatedAt
+
+  );
+
+
+  // ==========================================
+  // RENDER PORTFOLIO PAGE
+  // ==========================================
 
   return (
 
     <div className="space-y-6">
+
+      {/* =====================================
+          PAGE HEADER
+      ====================================== */}
 
       <PageHeader
 
@@ -220,7 +366,7 @@ export default function PortfolioPage() {
 
           onClick={handleRefresh}
 
-          className="flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm disabled:opacity-50"
+          className="flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
 
         >
 
@@ -236,7 +382,9 @@ export default function PortfolioPage() {
 
           />
 
-          Refresh
+          {isRefreshing
+            ? 'Refreshing...'
+            : 'Refresh'}
 
         </button>
 
@@ -258,22 +406,28 @@ export default function PortfolioPage() {
       </PageHeader>
 
 
-      {/* Market and valuation information */}
+      {/* =====================================
+          MARKET AND VALUATION INFORMATION
+      ====================================== */}
 
       <div className="flex flex-wrap items-center gap-4 text-xs text-text-secondary">
 
-        <span className={`rounded-full px-3 py-1 ${
-          marketOpen
-            ? 'bg-emerald-500/10 text-emerald-400'
-            : 'bg-amber-500/10 text-amber-400'
-        }`}>
+        {/* Market session badge */}
 
-          {marketOpen
-            ? 'Regular Market Session'
-            : 'Market Closed'}
+        <span
+          className={`rounded-full px-3 py-1 ${
+            marketOpen
+              ? 'bg-emerald-500/10 text-emerald-400'
+              : 'bg-amber-500/10 text-amber-400'
+          }`}
+        >
+
+          {marketSessionLabel}
 
         </span>
 
+
+        {/* Backend portfolio snapshot timestamp */}
 
         {calculatedAt && (
 
@@ -281,7 +435,23 @@ export default function PortfolioPage() {
 
             <Clock size={14} />
 
-            Calculated: {calculatedAt} IST
+            Snapshot: {calculatedAt} IST
+
+          </span>
+
+        )}
+
+
+        {/* Frontend live valuation timestamp */}
+
+        {portfolio?.hasLiveValuation &&
+          liveCalculatedAt && (
+
+          <span className="flex items-center gap-2 text-emerald-400">
+
+            <Clock size={14} />
+
+            Valuation calculated: {liveCalculatedAt} IST
 
           </span>
 
@@ -290,7 +460,9 @@ export default function PortfolioPage() {
       </div>
 
 
-      {/* Portfolio API error */}
+      {/* =====================================
+          PORTFOLIO API ERROR
+      ====================================== */}
 
       {portfolioQuery.isError && (
 
@@ -303,8 +475,11 @@ export default function PortfolioPage() {
         >
 
           <AlertTriangle
+
             size={20}
+
             className="shrink-0 text-red-400"
+
           />
 
           <div>
@@ -323,6 +498,17 @@ export default function PortfolioPage() {
 
             </p>
 
+            {portfolio && (
+
+              <p className="mt-2 text-xs text-text-secondary">
+
+                Showing holdings from the last
+                available portfolio snapshot.
+
+              </p>
+
+            )}
+
           </div>
 
         </div>
@@ -330,28 +516,117 @@ export default function PortfolioPage() {
       )}
 
 
-      {/* Wallet API error */}
+      {/* =====================================
+          WALLET API ERROR
+      ====================================== */}
 
       {walletQuery.isError && (
 
-        <p className="rounded-lg bg-red-500/10 p-4 text-sm text-red-400">
+        <div
 
-          Wallet balance unavailable. Please refresh.
+          role="alert"
 
-        </p>
+          className="flex items-start gap-3 rounded-lg border border-red-500/20 bg-red-500/10 p-4"
+
+        >
+
+          <AlertTriangle
+
+            size={20}
+
+            className="shrink-0 text-red-400"
+
+          />
+
+          <div>
+
+            <p className="text-sm font-medium text-red-400">
+
+              Unable to refresh wallet
+
+            </p>
+
+            <p className="mt-1 text-xs text-text-secondary">
+
+              {wallet
+                ? 'Showing the last available wallet balance. Please refresh.'
+                : 'Wallet balance unavailable. Please refresh.'}
+
+            </p>
+
+          </div>
+
+        </div>
 
       )}
 
 
-      {/* Incomplete valuation */}
+      {/* =====================================
+          MARKET DATA API ERROR
+      ====================================== */}
+
+      {marketOpen &&
+        portfolioQuery.isMarketDataError && (
+
+        <div
+
+          role="alert"
+
+          className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-4"
+
+        >
+
+          <AlertTriangle
+
+            size={20}
+
+            className="shrink-0 text-amber-400"
+
+          />
+
+          <div>
+
+            <p className="text-sm font-medium text-amber-400">
+
+              Market data temporarily unavailable
+
+            </p>
+
+            <p className="mt-1 text-xs text-text-secondary">
+
+              Market quotes could not be refreshed.
+              Portfolio valuation may use the latest
+              available market data.
+
+            </p>
+
+          </div>
+
+        </div>
+
+      )}
+
+
+      {/* =====================================
+          INCOMPLETE VALUATION WARNING
+      ====================================== */}
 
       {portfolio?.valuationComplete === false && (
 
-        <div className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-4">
+        <div
+
+          role="alert"
+
+          className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-4"
+
+        >
 
           <AlertTriangle
+
             size={20}
+
             className="shrink-0 text-amber-400"
+
           />
 
           <div>
@@ -366,7 +641,7 @@ export default function PortfolioPage() {
 
               Market prices are unavailable for {
 
-                portfolio.unavailableHoldings
+                portfolio.unavailableHoldings ?? 0
 
               } holding(s). Aggregate valuation and
               unrealized profit or loss are unavailable.
@@ -380,15 +655,27 @@ export default function PortfolioPage() {
       )}
 
 
-      {/* Stale quote warning */}
+      {/* =====================================
+          STALE MARKET PRICE WARNING
+      ====================================== */}
 
-      {portfolio?.containsStaleQuotes && (
+      {marketOpen &&
+        portfolio?.containsStaleQuotes && (
 
-        <div className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-4">
+        <div
+
+          role="alert"
+
+          className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-4"
+
+        >
 
           <Clock
+
             size={20}
+
             className="shrink-0 text-amber-400"
+
           />
 
           <div>
@@ -402,7 +689,7 @@ export default function PortfolioPage() {
             <p className="mt-1 text-xs text-text-secondary">
 
               Valuation includes last available prices
-              for {portfolio.staleHoldings} holding(s).
+              for {portfolio.staleHoldings ?? 0} holding(s).
               Actual market prices may differ.
 
             </p>
@@ -414,7 +701,24 @@ export default function PortfolioPage() {
       )}
 
 
-      {/* Summary cards */}
+      {/* =====================================
+          LIVE PORTFOLIO STATUS
+      ====================================== */}
+
+      <PortfolioLiveStatus
+
+        portfolio={portfolio}
+
+        marketSession={marketSession}
+
+        isConnected={portfolioQuery.isConnected}
+
+      />
+
+
+      {/* =====================================
+          PORTFOLIO SUMMARY CARDS
+      ====================================== */}
 
       <PortfolioSummary
 
@@ -429,7 +733,9 @@ export default function PortfolioPage() {
       />
 
 
-      {/* Wallet information */}
+      {/* =====================================
+          LOCKED WALLET FUNDS
+      ====================================== */}
 
       <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
 
@@ -441,13 +747,25 @@ export default function PortfolioPage() {
 
           </p>
 
-          <p className="mt-2 text-xl font-semibold text-amber-400">
+          {walletQuery.isPending ? (
 
-            {formatCurrency(
-              wallet?.lockedBalance
-            )}
+            <div className="mt-2 h-7 w-32 animate-pulse rounded bg-background" />
 
-          </p>
+          ) : (
+
+            <p className="mt-2 text-xl font-semibold tabular-nums text-amber-400">
+
+              {wallet?.lockedBalance == null
+
+                ? '—'
+
+                : formatCurrency(
+                    wallet.lockedBalance
+                  )}
+
+            </p>
+
+          )}
 
         </div>
 
@@ -462,9 +780,13 @@ export default function PortfolioPage() {
       </Card>
 
 
-      {/* Holdings */}
+      {/* =====================================
+          PORTFOLIO HOLDINGS
+      ====================================== */}
 
       <Card className="overflow-hidden">
+
+        {/* Holdings header */}
 
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border p-5">
 
@@ -489,9 +811,11 @@ export default function PortfolioPage() {
           </div>
 
 
+          {/* Search and sorting controls */}
+
           <div className="flex flex-wrap items-center gap-3">
 
-            {/* Search */}
+            {/* Search holdings */}
 
             <div className="relative">
 
@@ -511,7 +835,7 @@ export default function PortfolioPage() {
 
                 value={search}
 
-                onChange={event =>
+                onChange={(event) =>
                   setSearch(event.target.value)
                 }
 
@@ -524,7 +848,7 @@ export default function PortfolioPage() {
             </div>
 
 
-            {/* Sorting */}
+            {/* Sort holdings */}
 
             <select
 
@@ -532,7 +856,7 @@ export default function PortfolioPage() {
 
               value={sortBy}
 
-              onChange={event =>
+              onChange={(event) =>
                 setSortBy(event.target.value)
               }
 
@@ -540,7 +864,7 @@ export default function PortfolioPage() {
 
             >
 
-              {SORT_OPTIONS.map(option => (
+              {SORT_OPTIONS.map((option) => (
 
                 <option
 
@@ -563,23 +887,91 @@ export default function PortfolioPage() {
         </div>
 
 
+        {/* =====================================
+            HOLDINGS ERROR STATE
+        ====================================== */}
+
         {portfolioQuery.isError && !portfolio ? (
 
-          <div className="p-8 text-center text-sm text-text-secondary">
+          <div className="space-y-3 p-8 text-center">
 
-            Holdings could not be loaded.
+            <AlertTriangle
+
+              size={28}
+
+              className="mx-auto text-amber-400"
+
+            />
+
+            <p className="text-sm text-text-secondary">
+
+              Holdings could not be loaded.
+
+            </p>
+
+            <button
+
+              type="button"
+
+              disabled={isRefreshing}
+
+              onClick={handleRefresh}
+
+              className="rounded-lg bg-primary/10 px-4 py-2 text-sm font-medium text-primary disabled:opacity-50"
+
+            >
+
+              Try Again
+
+            </button>
 
           </div>
+
+
+        /* =====================================
+           EMPTY SEARCH RESULTS
+        ====================================== */
 
         ) : search.trim() &&
             filteredHoldings.length === 0 &&
             !portfolioQuery.isPending ? (
 
-          <div className="p-8 text-center text-sm text-text-secondary">
+          <div className="space-y-3 p-8 text-center">
 
-            No holdings match your search.
+            <Search
+
+              size={28}
+
+              className="mx-auto text-text-secondary"
+
+            />
+
+            <p className="text-sm text-text-secondary">
+
+              No holdings match your search.
+
+            </p>
+
+            <button
+
+              type="button"
+
+              onClick={() => setSearch('')}
+
+              className="text-sm font-medium text-primary hover:underline"
+
+            >
+
+              Clear Search
+
+            </button>
 
           </div>
+
+
+        /* =====================================
+           HOLDINGS TABLE
+        ====================================== */
 
         ) : (
 
@@ -596,13 +988,18 @@ export default function PortfolioPage() {
       </Card>
 
 
-      {/* Simulation disclaimer */}
+      {/* =====================================
+          PAPER TRADING DISCLAIMER
+      ====================================== */}
 
       <div className="flex items-center gap-2 text-xs text-text-secondary">
 
         <ShieldCheck
+
           size={16}
+
           className="shrink-0 text-primary"
+
         />
 
         All holdings and funds are virtual.

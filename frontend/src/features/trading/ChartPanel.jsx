@@ -32,6 +32,10 @@ import {
 
 import { useLiveCandles } from './useLiveCandles';
 
+import {
+  isMarketOpen,
+} from '../marketdata/marketSessionUtils';
+
 
 // ==========================================
 // Configuration
@@ -137,10 +141,10 @@ export default function ChartPanel({
   // ========================================
 
   const [internalSymbol, setSymbol] = useState(
-  DEFAULT_CHART_SYMBOL
-);
+    DEFAULT_CHART_SYMBOL
+  );
 
-const symbol = selectedSymbol ?? internalSymbol;
+  const symbol = selectedSymbol ?? internalSymbol;
 
   const [timeframe, setTimeframe] = useState(
     DEFAULT_CHART_TIMEFRAME
@@ -282,8 +286,9 @@ const symbol = selectedSymbol ?? internalSymbol;
 
 
   const historicalData =
-
-    data ?? retainedHistory?.data ?? null;
+    (!isPlaceholderData ? data : null) ??
+    retainedHistory?.data ??
+    null;
 
 
   const isUsingRetainedHistory =
@@ -357,7 +362,9 @@ const symbol = selectedSymbol ?? internalSymbol;
 
 
   const isLive = isConnected && isFreshTick;
-
+  const hasChartData =
+    candles.length > 0 ||
+    liveCandle !== null;
 
   // ========================================
   // Derived UI state
@@ -589,6 +596,81 @@ const symbol = selectedSymbol ?? internalSymbol;
 
   }
 
+  // ========================================
+  // Automatic historical synchronization
+  // ========================================
+
+  useEffect(() => {
+    function synchronizeHistory() {
+      if (
+        document.visibilityState !== 'visible'
+      ) {
+        return;
+      }
+
+      if (!isMarketOpen()) {
+        return;
+      }
+
+      if (
+        Date.now() <
+        refreshBlockedUntilRef.current
+      ) {
+        return;
+      }
+
+      const nextRange =
+        getHistoricalDateRange(
+          selectedTimeframe.lookbackDays
+        );
+
+      setDateRange((previousRange) => {
+        if (
+          previousRange.from ===
+          nextRange.from &&
+          previousRange.to ===
+          nextRange.to
+        ) {
+          return previousRange;
+        }
+
+        return nextRange;
+      });
+    }
+
+    const timer = setInterval(
+      synchronizeHistory,
+      60_000
+    );
+
+    document.addEventListener(
+      'visibilitychange',
+      synchronizeHistory
+    );
+
+    window.addEventListener(
+      'online',
+      synchronizeHistory
+    );
+
+    return () => {
+      clearInterval(timer);
+
+      document.removeEventListener(
+        'visibilitychange',
+        synchronizeHistory
+      );
+
+      window.removeEventListener(
+        'online',
+        synchronizeHistory
+      );
+    };
+  }, [
+    symbol,
+    selectedTimeframe.lookbackDays,
+  ]);
+
 
   // ========================================
   // WebSocket reconnection recovery
@@ -786,29 +868,25 @@ const symbol = selectedSymbol ?? internalSymbol;
 
           <div
 
-            className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium ${
-
-              isLive
+            className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium ${isLive
 
                 ? 'bg-primary/10 text-primary'
 
                 : 'bg-yellow-500/10 text-yellow-500'
 
-            }`}
+              }`}
 
           >
 
             <span
 
-              className={`h-2 w-2 rounded-full ${
-
-                isLive
+              className={`h-2 w-2 rounded-full ${isLive
 
                   ? 'animate-pulse bg-primary'
 
                   : 'bg-yellow-500'
 
-              }`}
+                }`}
 
             />
 
@@ -852,7 +930,7 @@ const symbol = selectedSymbol ?? internalSymbol;
           <select
 
             value={symbol}
-            
+
             disabled={Boolean(selectedSymbol)}
             aria-label="Select stock"
 
@@ -954,15 +1032,13 @@ const symbol = selectedSymbol ?? internalSymbol;
 
             }
 
-            className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-
-              timeframe === item.label
+            className={`rounded-md px-3 py-1.5 text-xs font-medium ${timeframe === item.label
 
                 ? 'bg-primary/10 text-primary'
 
                 : 'text-text-secondary hover:bg-surface-hover'
 
-            }`}
+              }`}
 
           >
 
@@ -1048,7 +1124,7 @@ const symbol = selectedSymbol ?? internalSymbol;
 
       {/* Chart states */}
 
-      {isPending && candles.length === 0 ? (
+      {isPending && !hasChartData ? (
 
         /* Initial loading state */
 
@@ -1058,7 +1134,7 @@ const symbol = selectedSymbol ?? internalSymbol;
 
         </div>
 
-      ) : isError && candles.length === 0 ? (
+      ) : isError && !hasChartData ? (
 
         /* Error state without retained data */
 
@@ -1100,7 +1176,7 @@ const symbol = selectedSymbol ?? internalSymbol;
 
         </div>
 
-      ) : candles.length === 0 ? (
+      ) : !hasChartData ? (
 
         /* Empty state */
 

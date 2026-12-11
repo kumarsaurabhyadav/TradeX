@@ -1,8 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import {
   useQueries,
@@ -15,17 +11,11 @@ import { useWebSocketConnection } from '../../hooks/useWebSocketConnection';
 
 import { websocketService } from '../../services/websocket/websocketService';
 
-import {
-  getMarketInstrument,
-} from './marketDataApi';
+import { getMarketInstrument } from './marketDataApi';
 
-import {
-  useBatchMarketQuotes,
-} from './useMarketData';
+import { useBatchMarketQuotes } from './useMarketData';
 
-import {
-  normalizeMarketSymbol,
-} from './marketSymbolUtils';
+import { normalizeMarketSymbol } from './marketSymbolUtils';
 
 import { marketDataKeys } from './marketDataKeys';
 
@@ -34,6 +24,14 @@ import {
   selectLatestTick,
   calculatePriceChange,
 } from './marketTickUtils';
+
+import {
+  useMarketSubscriptions,
+} from './useMarketSubscriptions';
+
+import {
+  getMarketSession,
+} from './marketSessionUtils';
 
 
 // ==========================================
@@ -44,7 +42,13 @@ const MAX_WATCHLIST_SYMBOLS = 10;
 
 const MAX_LIVE_TICK_AGE_MS = 30_000;
 
+const MAX_REST_QUOTE_AGE_MS = 30_000;
+
+const MAX_FUTURE_OFFSET_MS = 5_000;
+
 const TICK_FRESHNESS_CHECK_MS = 5_000;
+
+const QUOTE_REFRESH_INTERVAL_MS = 15_000;
 
 
 // ==========================================
@@ -52,8 +56,25 @@ const TICK_FRESHNESS_CHECK_MS = 5_000;
 // ==========================================
 
 function createInstrumentKey(exchange, token) {
-
   return `${exchange}:${token}`;
+}
+
+
+// ==========================================
+// PRICE VALIDATION
+// ==========================================
+
+function getValidPrice(value) {
+
+  if (value == null || value === '') {
+    return null;
+  }
+
+  const price = Number(value);
+
+  return Number.isFinite(price) && price > 0
+    ? price
+    : null;
 }
 
 
@@ -64,24 +85,23 @@ function createInstrumentKey(exchange, token) {
 function isFreshMarketTick(tick, now) {
 
   if (!isValidMarketTick(tick)) {
-
     return false;
   }
 
-  const timestamp = new Date(
+  const timestamp = Date.parse(
     tick.exchangeTimestamp
-  ).getTime();
+  );
 
   if (!Number.isFinite(timestamp)) {
-
     return false;
   }
 
   const age = now - timestamp;
 
   return (
-    age >= 0 &&
-    age <= MAX_LIVE_TICK_AGE_MS
+    age >= -MAX_FUTURE_OFFSET_MS &&
+    age <= MAX_LIVE_TICK_AGE_MS &&
+    getValidPrice(tick.lastTradedPrice) !== null
   );
 }
 
@@ -102,6 +122,12 @@ export function useLiveWatchlist(symbols = []) {
 
   const [now, setNow] = useState(Date.now);
 
+  const marketSession = getMarketSession(
+    new Date(now)
+  );
+
+  const marketOpen = marketSession === 'OPEN';
+
 
   // ==========================================
   // NORMALIZE WATCHLIST SYMBOLS
@@ -109,18 +135,19 @@ export function useLiveWatchlist(symbols = []) {
 
   const symbolKey = JSON.stringify(
 
-    [...new Set(
+    [
+      ...new Set(
 
-      symbols
+        symbols
 
-        .map(normalizeMarketSymbol)
+          .map(normalizeMarketSymbol)
 
-        .filter(Boolean)
+          .filter(Boolean)
 
-    )].slice(0, MAX_WATCHLIST_SYMBOLS)
+      ),
+    ].slice(0, MAX_WATCHLIST_SYMBOLS)
 
   );
-
 
   const normalizedSymbols = useMemo(
 
@@ -129,6 +156,20 @@ export function useLiveWatchlist(symbols = []) {
     [symbolKey]
 
   );
+
+
+  // ==========================================
+  // AUTOMATIC PROVIDER SUBSCRIPTIONS
+  // ==========================================
+
+  const marketSubscriptions =
+    useMarketSubscriptions(
+
+      normalizedSymbols,
+
+      Boolean(accessToken)
+
+    );
 
 
   // ==========================================
@@ -143,7 +184,6 @@ export function useLiveWatchlist(symbols = []) {
         marketDataKeys.instrument(symbol),
 
       queryFn: ({ signal }) =>
-
         getMarketInstrument(symbol, signal),
 
       enabled: Boolean(accessToken),
@@ -168,21 +208,19 @@ export function useLiveWatchlist(symbols = []) {
     normalizedSymbols,
 
     {
-
       enabled:
         Boolean(accessToken) &&
         normalizedSymbols.length > 0,
 
-      refreshInterval: false,
-
+      refreshInterval: marketOpen
+        ? QUOTE_REFRESH_INTERVAL_MS
+        : false,
     }
 
   );
 
-
   const batchQuotes =
     batchQuotesQuery.data?.quotes ?? [];
-
 
   const unavailableQuotes =
     batchQuotesQuery.data?.unavailable ?? [];
@@ -207,7 +245,6 @@ export function useLiveWatchlist(symbols = []) {
 
   );
 
-
   const unavailableMap = new Map(
 
     unavailableQuotes.map((quote) => [
@@ -224,7 +261,7 @@ export function useLiveWatchlist(symbols = []) {
 
 
   // ==========================================
-  // OBSERVE WEBSOCKET TICK CACHE
+  // OBSERVE SHARED WEBSOCKET TICK CACHE
   // ==========================================
 
   const ticks = useQueries({
@@ -246,7 +283,7 @@ export function useLiveWatchlist(symbols = []) {
 
 
   // ==========================================
-  // PERIODIC TICK FRESHNESS CHECK
+  // PERIODIC MARKET DATA FRESHNESS CHECK
   // ==========================================
 
   useEffect(() => {
@@ -256,7 +293,6 @@ export function useLiveWatchlist(symbols = []) {
       setNow(Date.now());
 
     }, TICK_FRESHNESS_CHECK_MS);
-
 
     return () => clearInterval(timer);
 
@@ -269,31 +305,31 @@ export function useLiveWatchlist(symbols = []) {
 
   const subscriptionKey = JSON.stringify(
 
-    normalizedSymbols.flatMap((symbol, index) => {
+    normalizedSymbols.flatMap(
+      (symbol, index) => {
 
-      const instrument =
-        instruments[index]?.data;
+        const instrument =
+          instruments[index]?.data;
 
-      if (
-        !instrument?.token ||
-        !instrument?.exchange
-      ) {
+        if (
+          !instrument?.token ||
+          !instrument?.exchange
+        ) {
+          return [];
+        }
 
-        return [];
+        return [
+          {
+            symbol,
+
+            exchange: instrument.exchange,
+
+            token: instrument.token,
+          },
+        ];
+
       }
-
-
-      return [{
-
-        symbol,
-
-        exchange: instrument.exchange,
-
-        token: instrument.token,
-
-      }];
-
-    })
+    )
 
   );
 
@@ -308,91 +344,102 @@ export function useLiveWatchlist(symbols = []) {
       !accessToken ||
       !connection.isConnected
     ) {
-
       return;
     }
 
+    const subscriptions = JSON.parse(
+      subscriptionKey
+    );
 
-    const subscriptions =
-      JSON.parse(subscriptionKey);
+    const cleanups = subscriptions.map(
+      (item) =>
 
+        websocketService.subscribeMarketData(
 
-    const cleanups = subscriptions.map((item) =>
+          item.exchange,
 
-      websocketService.subscribeMarketData(
+          item.token,
 
-        item.exchange,
+          (incomingTick) => {
 
-        item.token,
+            if (!isValidMarketTick(incomingTick)) {
+              return;
+            }
 
-        (incomingTick) => {
+            // Reject ticks belonging to another instrument.
 
-          if (
-            !isValidMarketTick(incomingTick)
-          ) {
+            if (
+              incomingTick.exchange !== item.exchange ||
+              String(incomingTick.symbolToken) !==
+                String(item.token)
+            ) {
+              return;
+            }
 
-            return;
+            // Validate incoming tick timestamp.
+
+            const timestamp = Date.parse(
+              incomingTick.exchangeTimestamp
+            );
+
+            const receivedAt = Date.now();
+
+            const age = receivedAt - timestamp;
+
+            if (
+              !Number.isFinite(timestamp) ||
+              age < -MAX_FUTURE_OFFSET_MS
+            ) {
+              return;
+            }
+
+            // Reject invalid market prices.
+
+            if (
+              getValidPrice(
+                incomingTick.lastTradedPrice
+              ) === null
+            ) {
+              return;
+            }
+
+            // Update the shared market tick cache.
+
+            queryClient.setQueryData(
+
+              marketDataKeys.tick(item.symbol),
+
+              (previousTick) =>
+                selectLatestTick(
+                  previousTick,
+                  incomingTick
+                )
+
+            );
+
+            setNow(receivedAt);
+
           }
 
-
-          if (
-
-            incomingTick.exchange !==
-              item.exchange ||
-
-            String(incomingTick.symbolToken) !==
-              String(item.token)
-
-          ) {
-
-            return;
-          }
-
-
-          queryClient.setQueryData(
-
-            marketDataKeys.tick(item.symbol),
-
-            (previousTick) =>
-
-              selectLatestTick(
-
-                previousTick,
-
-                incomingTick
-
-              )
-
-          );
-
-
-          setNow(Date.now());
-
-        }
-
-      )
+        )
 
     );
 
-
     return () => {
 
-      cleanups.forEach(
-        (cleanup) => cleanup()
-      );
+      cleanups.forEach((cleanup) => {
+
+        cleanup();
+
+      });
 
     };
 
   }, [
-
     accessToken,
-
     connection.isConnected,
-
     subscriptionKey,
-
     queryClient,
-
   ]);
 
 
@@ -401,82 +448,226 @@ export function useLiveWatchlist(symbols = []) {
   // ==========================================
 
   const stocks = normalizedSymbols.map(
-
     (symbol, index) => {
 
       const instrument =
         instruments[index]?.data;
 
 
+      // ==========================================
+      // RESOLVE INSTRUMENT IDENTITY
+      // ==========================================
+
       const instrumentKey = instrument
 
         ? createInstrumentKey(
-
             instrument.exchange,
-
             instrument.token
-
           )
 
         : null;
 
 
+      // ==========================================
+      // RESOLVE REST QUOTE
+      // ==========================================
+
       const quote = instrumentKey
 
-        ? quoteMap.get(instrumentKey) ?? null
+        ? (
+            quoteMap.get(instrumentKey) ??
+            null
+          )
 
-        : batchQuotes.find(
-
-            (item) =>
-
-              normalizeMarketSymbol(
-                item.tradingSymbol
-              ) === symbol
-
-          ) ?? null;
-
+        : (
+            batchQuotes.find(
+              (item) =>
+                normalizeMarketSymbol(
+                  item.tradingSymbol
+                ) === symbol
+            ) ?? null
+          );
 
       const unavailable =
         unavailableMap.get(symbol) ?? null;
 
 
+      // ==========================================
+      // RESOLVE CACHED WEBSOCKET TICK
+      // ==========================================
+
       const cachedTick =
         ticks[index]?.data;
 
-
-      const tick =
-
-        connection.isConnected &&
+      const validCachedTick =
 
         instrument &&
 
-        cachedTick?.exchange ===
+        isValidMarketTick(cachedTick) &&
+
+        cachedTick.exchange ===
           instrument.exchange &&
 
-        String(cachedTick?.symbolToken) ===
-          String(instrument.token) &&
-
-        isFreshMarketTick(cachedTick, now)
+        String(cachedTick.symbolToken) ===
+          String(instrument.token)
 
           ? cachedTick
 
           : null;
 
 
-      // Prefer fresh WebSocket data.
+      // ==========================================
+      // WEBSOCKET TICK FRESHNESS
+      // ==========================================
 
-      const price =
+      const websocketPrice = getValidPrice(
+        validCachedTick?.lastTradedPrice
+      );
 
-        tick?.lastTradedPrice ??
+      const tickTimestamp = validCachedTick
 
-        quote?.ltp ??
+        ? Date.parse(
+            validCachedTick.exchangeTimestamp
+          )
 
-        null;
+        : null;
+
+      const tickAgeMs =
+        tickTimestamp !== null &&
+        Number.isFinite(tickTimestamp)
+
+          ? Math.max(0, now - tickTimestamp)
+
+          : null;
+
+      const isFreshTick = Boolean(
+
+        marketOpen &&
+
+        connection.isConnected &&
+
+        websocketPrice !== null &&
+
+        isFreshMarketTick(
+          validCachedTick,
+          now
+        )
+
+      );
+
+      const tick = isFreshTick
+
+        ? validCachedTick
+
+        : null;
 
 
-      const previousClose =
-        quote?.close ?? null;
+      // ==========================================
+      // REST QUOTE FRESHNESS
+      // ==========================================
 
+      const restPrice = getValidPrice(
+        quote?.ltp
+      );
+
+      const quoteFetchedAt = Date.parse(
+        quote?.fetchedAt ?? ''
+      );
+
+      const quoteAgeMs =
+        Number.isFinite(quoteFetchedAt)
+
+          ? now - quoteFetchedAt
+
+          : null;
+
+      const isFreshRestQuote = Boolean(
+
+        marketOpen &&
+
+        restPrice !== null &&
+
+        quote?.stale === false &&
+
+        !batchQuotesQuery.isError &&
+
+        quoteAgeMs !== null &&
+
+        quoteAgeMs >= -MAX_FUTURE_OFFSET_MS &&
+
+        quoteAgeMs <= MAX_REST_QUOTE_AGE_MS
+
+      );
+
+
+      // ==========================================
+      // SELECT BEST AVAILABLE MARKET PRICE
+      // ==========================================
+
+      let price = null;
+
+      let source = null;
+
+
+      if (isFreshTick) {
+
+        // Priority 1: Fresh WebSocket price.
+
+        price = websocketPrice;
+
+        source = 'WEBSOCKET';
+
+      } else if (isFreshRestQuote) {
+
+        // Priority 2: Fresh REST quote.
+
+        price = restPrice;
+
+        source = 'REST';
+
+      } else if (restPrice !== null) {
+
+        // Priority 3: Last available REST quote.
+
+        price = restPrice;
+
+        source = 'REST';
+
+      } else if (websocketPrice !== null) {
+
+        // Priority 4: Last available WebSocket tick.
+
+        price = websocketPrice;
+
+        source = 'WEBSOCKET';
+
+      }
+
+
+      // ==========================================
+      // SELECTED PRICE FRESHNESS
+      // ==========================================
+
+      const isStale =
+
+        source === 'WEBSOCKET'
+
+          ? !isFreshTick
+
+          : source === 'REST'
+
+            ? !isFreshRestQuote
+
+            : false;
+
+
+      // ==========================================
+      // PRICE CHANGE CALCULATION
+      // ==========================================
+
+      const previousClose = getValidPrice(
+        quote?.close
+      );
 
       const calculatedChange =
         calculatePriceChange(
@@ -485,16 +676,9 @@ export function useLiveWatchlist(symbols = []) {
         );
 
 
-      const source = tick
-
-        ? 'WEBSOCKET'
-
-        : quote
-
-          ? 'REST'
-
-          : null;
-
+      // ==========================================
+      // STOCK VIEW MODEL
+      // ==========================================
 
       return {
 
@@ -506,6 +690,8 @@ export function useLiveWatchlist(symbols = []) {
 
         tick,
 
+        cachedTick: validCachedTick,
+
         price,
 
         previousClose,
@@ -514,52 +700,94 @@ export function useLiveWatchlist(symbols = []) {
 
         source,
 
-        isStale:
-          !tick && quote?.stale === true,
 
-        unavailable,
+        // Market data freshness
+
+        isStale,
+
+        isFreshTick,
+
+        isFreshRestQuote,
+
+        tickAgeMs,
+
+        quoteAgeMs,
+
+
+        // Market data timestamps
 
         fetchedAt:
           quote?.fetchedAt ?? null,
 
+        exchangeTimestamp:
+          validCachedTick?.exchangeTimestamp ??
+          null,
+
+
+        // Unavailable quote information
+
+        unavailable,
+
+
+        // Loading state
+
         isLoading:
 
-          !quote &&
-
-          !tick &&
+          price === null &&
 
           (
-
             batchQuotesQuery.isLoading ||
 
-            instruments[index]?.isLoading
-
+            Boolean(
+              instruments[index]?.isLoading
+            )
           ),
+
+
+        // Background refresh state
 
         isFetching:
           batchQuotesQuery.isFetching,
 
+
+        // Error state
+
         isError:
 
-          !quote &&
-
-          !tick &&
+          price === null &&
 
           (
-
             batchQuotesQuery.isError ||
 
-            instruments[index]?.isError ||
+            Boolean(
+              instruments[index]?.isError
+            ) ||
 
             Boolean(unavailable)
-
           ),
 
       };
 
     }
-
   );
+
+
+  // ==========================================
+  // ACTUAL LIVE MARKET DATA AVAILABILITY
+  // ==========================================
+
+  const hasLiveData =
+
+    marketOpen &&
+
+    connection.isConnected &&
+
+    stocks.some(
+      (stock) =>
+        stock.source === 'WEBSOCKET' &&
+        stock.isFreshTick &&
+        !stock.isStale
+    );
 
 
   // ==========================================
@@ -570,11 +798,17 @@ export function useLiveWatchlist(symbols = []) {
 
     stocks,
 
+
+    // WebSocket connection
+
     connectionStatus:
       connection.status,
 
     isConnected:
       connection.isConnected,
+
+
+    // Loading and errors
 
     isLoading:
       stocks.some(
@@ -587,8 +821,32 @@ export function useLiveWatchlist(symbols = []) {
     isError:
       batchQuotesQuery.isError,
 
+
+    // Manual quote refresh
+
     refetchQuotes:
       batchQuotesQuery.refetch,
+
+
+    // Market session
+
+    marketSession,
+
+    isMarketOpen: marketOpen,
+
+
+    // Live market data availability
+
+    hasLiveData,
+
+
+    // Provider subscription management
+
+    subscriptions:
+      marketSubscriptions.subscriptions,
+
+    isSubscriptionError:
+      marketSubscriptions.isError,
 
   };
 }

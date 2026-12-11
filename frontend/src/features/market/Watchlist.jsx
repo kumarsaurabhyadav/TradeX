@@ -3,9 +3,7 @@ import { Star, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import Card from '../../components/ui/Card';
-
 import Button from '../../components/ui/Button';
-
 import Skeleton from '../../components/ui/Skeleton';
 
 import { ROUTES } from '../../constants/routes';
@@ -15,12 +13,15 @@ import { useLiveWatchlist } from '../marketdata/useLiveWatchlist';
 import { DEFAULT_WATCHLIST } from '../marketdata/marketDataConstants';
 
 import {
+  getMarketFeedStatus,
+} from '../marketdata/marketStatusUtils';
+
+import {
   formatMarketPrice,
   formatMarketChange,
   getMarketChangeClass,
   getMarketSourceLabel,
 } from '../marketdata/marketDisplayUtils';
-
 
 export default function Watchlist() {
 
@@ -28,8 +29,15 @@ export default function Watchlist() {
     stocks,
     isLoading,
     isConnected,
+    marketSession,
+    hasLiveData,
   } = useLiveWatchlist(DEFAULT_WATCHLIST);
 
+  const feedStatus = getMarketFeedStatus({
+    marketSession,
+    isConnected,
+    hasLiveData,
+  });
 
   return (
 
@@ -79,15 +87,19 @@ export default function Watchlist() {
 
           <span
             className={`h-2 w-2 rounded-full ${
-              isConnected
-                ? 'bg-emerald-500'
-                : 'bg-amber-500'
+              feedStatus.color
+            } ${
+              feedStatus.animated
+                ? 'animate-pulse'
+                : ''
             }`}
           />
 
-          {isConnected
-            ? 'Connected'
-            : 'Disconnected'}
+          <span className={feedStatus.textColor}>
+
+            {feedStatus.label}
+
+          </span>
 
         </div>
 
@@ -96,7 +108,8 @@ export default function Watchlist() {
 
       {/* Initial loading */}
 
-      {isLoading && stocks.every((stock) => stock.price == null) ? (
+      {isLoading &&
+      stocks.every((stock) => stock.price == null) ? (
 
         <div className="space-y-4 p-4">
 
@@ -139,7 +152,17 @@ export default function Watchlist() {
 
                 </p>
 
-                <p className="mt-1 text-[10px] text-text-muted">
+                <p
+                  className={`mt-1 text-[10px] ${
+                    stock.source === 'WEBSOCKET' &&
+                    !stock.isStale &&
+                    marketSession === 'OPEN'
+                      ? 'text-emerald-400'
+                      : stock.isStale
+                        ? 'text-amber-400'
+                        : 'text-text-muted'
+                  }`}
+                >
 
                   {getMarketSourceLabel(stock)}
 

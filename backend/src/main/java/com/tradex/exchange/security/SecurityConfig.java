@@ -228,6 +228,10 @@ public class SecurityConfig {
                                 HttpMethod.GET,
                                 "/api/v1/paper-portfolio/**"
                         ).hasRole("TRADER")
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/marketdata/stream/ensure/*"
+                        ).hasAnyRole("ADMIN", "TRADER")
                         .anyRequest().denyAll())
                 .exceptionHandling(exception -> exception
                         .authenticationEntryPoint(

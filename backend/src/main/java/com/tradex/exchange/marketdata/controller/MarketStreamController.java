@@ -14,6 +14,7 @@ import com.tradex.exchange.marketdata.model.InstrumentMaster;
 import com.tradex.exchange.marketdata.model.MarketTick;
 import com.tradex.exchange.marketdata.service.InstrumentService;
 import com.tradex.exchange.marketdata.service.MarketDataCache;
+import com.tradex.exchange.marketdata.service.MarketSubscriptionService;
 import com.tradex.exchange.marketdata.websocket.AngelOneWebSocketClient;
 
 import lombok.RequiredArgsConstructor;
@@ -29,6 +30,8 @@ public class MarketStreamController {
 
     private final MarketDataCache marketDataCache;
 
+    private final MarketSubscriptionService marketSubscriptionService;
+
     @PostMapping("/connect")
     public Map<String, Object> connect() {
 
@@ -40,77 +43,97 @@ public class MarketStreamController {
     @PostMapping("/disconnect")
     public Map<String, Object> disconnect() {
 
-        webSocketClient.disconnect();
+    marketSubscriptionService.disconnect();
 
-        return webSocketClient.getStatus();
-    }
+    return webSocketClient.getStatus();
+}
 
     @PostMapping("/subscribe/{symbol}")
     public Map<String, Object> subscribe(
-        @PathVariable String symbol
+            @PathVariable String symbol
     ) {
 
-        InstrumentMaster instrument =
-            instrumentService.resolve(symbol);
+        InstrumentMaster instrument
+                = instrumentService.resolve(symbol);
 
         webSocketClient.subscribe(instrument.token());
 
         return Map.of(
+                "subscriptionRequested", true,
+                "symbol", instrument.symbol(),
+                "token", instrument.token()
+        );
+    }
 
-            "subscriptionRequested", true,
+    @PostMapping("/ensure/{symbol}")
+    public Map<String, Object> ensureSubscription(
+            @PathVariable String symbol
+    ) {
 
-            "symbol", instrument.symbol(),
+        InstrumentMaster instrument
+                = instrumentService.resolve(symbol);
 
-            "token", instrument.token()
+        marketSubscriptionService.ensureSubscription(
+                instrument.token()
+        );
+
+        return Map.of(
+                "subscriptionRequested", true,
+                "symbol", instrument.symbol(),
+                "token", instrument.token()
         );
     }
 
     @PostMapping("/unsubscribe/{symbol}")
-    public Map<String, Object> unsubscribe(
+public Map<String, Object> unsubscribe(
         @PathVariable String symbol
-    ) {
+) {
 
-        InstrumentMaster instrument =
+    InstrumentMaster instrument =
             instrumentService.resolve(symbol);
 
-        webSocketClient.unsubscribe(instrument.token());
+    marketSubscriptionService.removeSubscription(
+            instrument.token()
+    );
 
-        return Map.of(
-
+    return Map.of(
             "unsubscriptionRequested", true,
-
             "symbol", instrument.symbol()
-        );
-    }
+    );
+}
 
     @GetMapping("/status")
-    public Map<String, Object> getStatus() {
+public Map<String, Object> getStatus() {
 
-        return webSocketClient.getStatus();
-    }
+    Map<String, Object> status =
+            new java.util.HashMap<>(
+                    webSocketClient.getStatus()
+            );
+
+    status.put(
+            "subscriptionManagement",
+            marketSubscriptionService.getManagedStatus()
+    );
+
+    return status;
+}
 
     @GetMapping("/tick/{symbol}")
     public MarketTick getLatestTick(
-        @PathVariable String symbol
+            @PathVariable String symbol
     ) {
 
-        InstrumentMaster instrument =
-            instrumentService.resolve(symbol);
+        InstrumentMaster instrument
+                = instrumentService.resolve(symbol);
 
         return marketDataCache.get(
-
-            instrument.exchange(),
-
-            instrument.token()
-
-        ).orElseThrow(() ->
-
-            new ResponseStatusException(
-
-                HttpStatus.NOT_FOUND,
-
-                "No market tick received for " + symbol
-            )
+                instrument.exchange(),
+                instrument.token()
+        ).orElseThrow(()
+                -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "No market tick received for " + symbol
+                )
         );
     }
 

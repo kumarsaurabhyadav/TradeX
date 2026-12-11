@@ -22,7 +22,7 @@ import {
 
 function formatSignedCurrency(value) {
 
-  if (value == null) {
+  if (value == null || value === '') {
     return '—';
   }
 
@@ -38,7 +38,7 @@ function formatSignedCurrency(value) {
 
 function formatPercentage(value) {
 
-  if (value == null) {
+  if (value == null || value === '') {
     return '—';
   }
 
@@ -54,11 +54,15 @@ function formatPercentage(value) {
 
 function getPnlColor(value) {
 
-  if (value == null) {
+  if (value == null || value === '') {
     return 'text-text-secondary';
   }
 
   const amount = Number(value);
+
+  if (!Number.isFinite(amount)) {
+    return 'text-text-secondary';
+  }
 
   if (amount > 0) {
     return 'text-emerald-400';
@@ -69,6 +73,62 @@ function getPnlColor(value) {
   }
 
   return 'text-text-primary';
+}
+
+
+// ==========================================
+// VALUATION DESCRIPTION
+// ==========================================
+
+function getValuationDescription(portfolio) {
+
+  if (!portfolio) {
+    return 'Estimated market value of holdings';
+  }
+
+  if (portfolio.valuationComplete === false) {
+    return 'Valuation unavailable for some holdings';
+  }
+
+  if (portfolio.isFullyLive) {
+    return 'Live market valuation';
+  }
+
+  if (portfolio.hasLiveValuation) {
+    return 'Live and snapshot market valuation';
+  }
+
+  if (portfolio.containsStaleQuotes) {
+    return 'Based on last available market prices';
+  }
+
+  return 'Estimated market value of holdings';
+}
+
+
+// ==========================================
+// UNREALIZED PNL DESCRIPTION
+// ==========================================
+
+function getUnrealizedPnlDescription(portfolio) {
+
+  if (portfolio?.valuationComplete === false) {
+    return 'Waiting for complete market valuation';
+  }
+
+  if (portfolio?.isFullyLive) {
+    return 'Updates with live market prices';
+  }
+
+  if (portfolio?.hasLiveValuation) {
+    return 'Updates as market prices become available';
+  }
+
+  if (portfolio?.containsStaleQuotes) {
+    return 'Estimated using last available prices';
+  }
+
+  return 'Profit or loss on current holdings';
 }
 
 
@@ -90,6 +150,8 @@ function SummaryCard({
 
   isLoading = false,
 
+  isLive = false,
+
 }) {
 
   return (
@@ -98,17 +160,36 @@ function SummaryCard({
 
       <div className="flex items-center justify-between gap-3">
 
-        <p className="text-sm text-text-secondary">
+        <div className="flex flex-wrap items-center gap-2">
 
-          {title}
+          <p className="text-sm text-text-secondary">
 
-        </p>
+            {title}
 
-        <div className="rounded-lg bg-primary/10 p-2.5">
+          </p>
+
+          {isLive && !isLoading && (
+
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
+
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+
+              LIVE
+
+            </span>
+
+          )}
+
+        </div>
+
+        <div className="shrink-0 rounded-lg bg-primary/10 p-2.5">
 
           <Icon
+
             size={19}
+
             className="text-primary"
+
           />
 
         </div>
@@ -116,13 +197,17 @@ function SummaryCard({
       </div>
 
 
+      {/* Loading state */}
+
       {isLoading ? (
 
         <div className="h-8 w-36 animate-pulse rounded bg-background" />
 
       ) : (
 
-        <p className={`break-words text-2xl font-semibold ${valueClassName}`}>
+        <p
+          className={`break-words text-2xl font-semibold tabular-nums ${valueClassName}`}
+        >
 
           {value}
 
@@ -130,6 +215,8 @@ function SummaryCard({
 
       )}
 
+
+      {/* Card description */}
 
       <p className="text-xs text-text-secondary">
 
@@ -159,6 +246,16 @@ export default function PortfolioSummary({
 
 }) {
 
+  // ==========================================
+  // PORTFOLIO VALUES
+  // ==========================================
+
+  const investedValue =
+    portfolio?.totalInvestedValue;
+
+  const currentValue =
+    portfolio?.totalCurrentValue;
+
   const unrealizedPnl =
     portfolio?.totalUnrealizedPnl;
 
@@ -171,18 +268,49 @@ export default function PortfolioSummary({
   const returnPercentage =
     portfolio?.returnPercentage;
 
+  const totalHoldings =
+    portfolio?.totalHoldings;
+
+
+  // ==========================================
+  // VALUATION STATUS
+  // ==========================================
+
+  const valuationComplete =
+    portfolio?.valuationComplete !== false;
+
+  const isFullyLive = Boolean(
+
+    portfolio?.isFullyLive &&
+
+    valuationComplete
+
+  );
+
+  const valuationDescription =
+    getValuationDescription(portfolio);
+
+  const unrealizedPnlDescription =
+    getUnrealizedPnlDescription(portfolio);
+
+
+  // ==========================================
+  // RENDER SUMMARY CARDS
+  // ==========================================
 
   return (
 
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
 
+      {/* Invested Value */}
+
       <SummaryCard
 
         title="Invested Value"
 
-        value={formatCurrency(
-          portfolio?.totalInvestedValue
-        )}
+        value={
+          formatCurrency(investedValue)
+        }
 
         icon={BriefcaseBusiness}
 
@@ -193,30 +321,43 @@ export default function PortfolioSummary({
       />
 
 
+      {/* Current Market Value */}
+
       <SummaryCard
 
         title="Current Value"
 
-        value={formatCurrency(
-          portfolio?.totalCurrentValue
-        )}
+        value={
+          valuationComplete
+            ? formatCurrency(currentValue)
+            : '—'
+        }
 
         icon={ChartNoAxesCombined}
 
-        description="Estimated market value of holdings"
+        description={valuationDescription}
 
         isLoading={isLoading}
 
+        isLive={
+          isFullyLive &&
+          currentValue != null
+        }
+
       />
 
+
+      {/* Unrealized Profit and Loss */}
 
       <SummaryCard
 
         title="Unrealized P&L"
 
-        value={formatSignedCurrency(
-          unrealizedPnl
-        )}
+        value={
+          valuationComplete
+            ? formatSignedCurrency(unrealizedPnl)
+            : '—'
+        }
 
         icon={
           Number(unrealizedPnl) < 0
@@ -225,23 +366,34 @@ export default function PortfolioSummary({
         }
 
         valueClassName={
-          getPnlColor(unrealizedPnl)
+          getPnlColor(
+            valuationComplete
+              ? unrealizedPnl
+              : null
+          )
         }
 
-        description="Profit or loss on current holdings"
+        description={unrealizedPnlDescription}
 
         isLoading={isLoading}
 
+        isLive={
+          isFullyLive &&
+          unrealizedPnl != null
+        }
+
       />
 
+
+      {/* Realized Profit and Loss */}
 
       <SummaryCard
 
         title="Realized P&L"
 
-        value={formatSignedCurrency(
-          realizedPnl
-        )}
+        value={
+          formatSignedCurrency(realizedPnl)
+        }
 
         icon={IndianRupee}
 
@@ -256,13 +408,17 @@ export default function PortfolioSummary({
       />
 
 
+      {/* Total Profit and Loss */}
+
       <SummaryCard
 
         title="Total P&L"
 
-        value={formatSignedCurrency(
-          totalPnl
-        )}
+        value={
+          valuationComplete
+            ? formatSignedCurrency(totalPnl)
+            : '—'
+        }
 
         icon={
           Number(totalPnl) < 0
@@ -271,44 +427,82 @@ export default function PortfolioSummary({
         }
 
         valueClassName={
-          getPnlColor(totalPnl)
+          getPnlColor(
+            valuationComplete
+              ? totalPnl
+              : null
+          )
         }
 
-        description="Realized and unrealized P&L"
+        description={
+          !valuationComplete
+            ? 'Waiting for complete portfolio valuation'
+            : isFullyLive
+              ? 'Realized P&L and live unrealized P&L'
+              : 'Realized and unrealized P&L'
+        }
 
         isLoading={isLoading}
 
+        isLive={
+          isFullyLive &&
+          totalPnl != null
+        }
+
       />
 
+
+      {/* Holdings Return Percentage */}
 
       <SummaryCard
 
         title="Holdings Return"
 
-        value={formatPercentage(
-          returnPercentage
-        )}
+        value={
+          valuationComplete
+            ? formatPercentage(returnPercentage)
+            : '—'
+        }
 
         icon={Percent}
 
         valueClassName={
-          getPnlColor(returnPercentage)
+          getPnlColor(
+            valuationComplete
+              ? returnPercentage
+              : null
+          )
         }
 
-        description="Unrealized return on invested capital"
+        description={
+          !valuationComplete
+            ? 'Waiting for complete market prices'
+            : isFullyLive
+              ? 'Live return on invested capital'
+              : 'Unrealized return on invested capital'
+        }
 
         isLoading={isLoading}
 
+        isLive={
+          isFullyLive &&
+          returnPercentage != null
+        }
+
       />
 
+
+      {/* Available Wallet Balance */}
 
       <SummaryCard
 
         title="Available Funds"
 
-        value={formatCurrency(
-          wallet?.availableBalance
-        )}
+        value={
+          formatCurrency(
+            wallet?.availableBalance
+          )
+        }
 
         icon={Wallet}
 
@@ -319,15 +513,21 @@ export default function PortfolioSummary({
       />
 
 
+      {/* Total Active Holdings */}
+
       <SummaryCard
 
         title="Total Holdings"
 
-        value={portfolio?.totalHoldings ?? '—'}
+        value={totalHoldings ?? '—'}
 
         icon={Layers}
 
-        description="Number of stocks currently held"
+        description={
+          portfolio?.hasLiveValuation
+            ? `${portfolio.liveHoldings ?? 0} of ${totalHoldings ?? 0} holdings receiving live prices`
+            : 'Number of stocks currently held'
+        }
 
         isLoading={isLoading}
 

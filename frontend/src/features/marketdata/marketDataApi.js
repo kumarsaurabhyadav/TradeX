@@ -303,3 +303,20 @@ export async function getMarketStreamStatus(signal) {
 
   return response.data;
 }
+
+export async function ensureMarketSubscription(
+  symbol,
+  signal
+) {
+  const normalizedSymbol = normalizeSymbol(symbol);
+
+  const response = await apiClient.post(
+    `/marketdata/stream/ensure/${encodeURIComponent(
+      normalizedSymbol
+    )}`,
+    null,
+    { signal }
+  );
+
+  return response.data;
+}

@@ -8,6 +8,7 @@ import {
   formatMarketPrice,
   formatMarketChange,
   getMarketChangeClass,
+  getMarketSourceLabel,
 } from '../../features/marketdata/marketDisplayUtils';
 
 export default function MarketTicker() {
@@ -15,7 +16,23 @@ export default function MarketTicker() {
     stocks,
     isLoading,
     isConnected,
+    marketSession,
+    hasLiveData,
   } = useLiveWatchlist(DEFAULT_WATCHLIST);
+
+  const isMarketLive =
+    marketSession === 'OPEN' &&
+    isConnected &&
+    hasLiveData;
+
+  const marketStatus =
+    marketSession === 'CLOSED'
+      ? 'Market Closed'
+      : marketSession === 'PRE_MARKET'
+        ? 'Pre-Market'
+        : isMarketLive
+          ? 'Live'
+          : 'Waiting for live data';
 
   return (
     <div className="flex shrink-0 items-center overflow-x-auto border-b border-border bg-background">
@@ -28,16 +45,25 @@ export default function MarketTicker() {
           className="text-primary"
         />
 
-        <span className="text-xs font-semibold">
-          NSE
+        <span
+          className={`h-2 w-2 rounded-full ${isMarketLive
+            ? 'animate-pulse bg-emerald-500'
+            : marketSession === 'OPEN'
+              ? 'bg-amber-500'
+              : 'bg-gray-500'
+            }`}
+          title={marketStatus}
+        />
+
+        <span className="text-[10px] text-text-muted">
+          {marketStatus}
         </span>
 
         <span
-          className={`h-2 w-2 rounded-full ${
-            isConnected
-              ? 'bg-emerald-500'
-              : 'bg-amber-500'
-          }`}
+          className={`h-2 w-2 rounded-full ${isConnected
+            ? 'bg-emerald-500'
+            : 'bg-amber-500'
+            }`}
           title={
             isConnected
               ? 'WebSocket connected'
@@ -75,22 +101,15 @@ export default function MarketTicker() {
 
             {/* Percentage change */}
             <span
-              className={`font-medium tabular-nums ${
-                getMarketChangeClass(stock.changePercent)
-              }`}
+              className={`font-medium tabular-nums ${getMarketChangeClass(stock.changePercent)
+                }`}
             >
               {formatMarketChange(stock.changePercent)}
             </span>
 
             {/* Market data source */}
             <span className="text-[10px] text-text-muted">
-              {stock.source === 'WEBSOCKET'
-                ? 'WS'
-                : stock.source === 'REST'
-                  ? 'REST'
-                  : stock.isError
-                    ? 'Unavailable'
-                    : 'Waiting'}
+              {getMarketSourceLabel(stock)}
             </span>
 
           </div>

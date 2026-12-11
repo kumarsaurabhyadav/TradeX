@@ -43,13 +43,32 @@ export function getMarketChangeClass(value) {
 
 
 export function getMarketSourceLabel(stock) {
+  if (!stock) {
+    return 'Unavailable';
+  }
 
-  if (stock.source === 'WEBSOCKET') {
-    return 'WebSocket';
+  if (
+    stock.source === 'WEBSOCKET' &&
+    !stock.isStale
+  ) {
+    return 'Live';
+  }
+
+  if (
+    stock.source === 'WEBSOCKET' &&
+    stock.isStale
+  ) {
+    return 'Stale tick';
   }
 
   if (stock.source === 'REST') {
-    return 'REST Quote';
+    return stock.isStale
+      ? 'Cached quote'
+      : 'REST Quote';
+  }
+
+  if (stock.isLoading) {
+    return 'Loading';
   }
 
   if (stock.isError) {

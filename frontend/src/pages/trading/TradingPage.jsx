@@ -1,27 +1,31 @@
 import { Link, useParams } from 'react-router-dom';
 
-import { useQuery } from '@tanstack/react-query';
-
 import {
   ArrowLeft,
   RefreshCw,
   Activity,
+  Radio,
 } from 'lucide-react';
 
 import PageHeader from '../../components/common/PageHeader';
-
 import Card from '../../components/ui/Card';
 
 import {
-  getMarketQuote,
-  getMarketInstrument,
-} from '../../features/marketdata/marketDataApi';
+  useLiveMarketPrice,
+} from '../../features/marketdata/useLiveMarketPrice';
+
+import {
+  useMarketQuote,
+} from '../../features/marketdata/useMarketData';
+
+import {
+  getMarketSession,
+} from '../../features/marketdata/marketSessionUtils';
 
 import PaperOrderForm from '../../features/papertrading/PaperOrderForm';
 
 import {
   formatCurrency,
-  isRegularMarketSession,
 } from '../../features/papertrading/paperTradingUtils';
 
 import {
@@ -29,7 +33,9 @@ import {
 } from '../../services/api/apiError';
 
 import { ROUTES } from '../../constants/routes';
+
 import ChartPanel from '../../features/trading/ChartPanel';
+
 import RecentPaperOrders from '../../features/papertrading/RecentPaperOrders';
 
 
@@ -45,49 +51,38 @@ export default function TradingPage() {
   const validSymbol =
     /^[A-Z0-9&-]{1,20}$/.test(symbol ?? '');
 
+  const activeSymbol =
+    validSymbol ? symbol : '';
 
-  const instrumentQuery = useQuery({
+  const liveMarket =
+    useLiveMarketPrice(activeSymbol);
 
-    queryKey: ['trading-instrument', symbol],
+  const quoteQuery =
+    useMarketQuote(activeSymbol);
 
-    queryFn: ({ signal }) =>
-      getMarketInstrument(symbol, signal),
+  const {
+    instrument,
+    quote,
+    tick,
+    price: marketPrice,
+    source,
+    isFreshTick,
+    isConnected,
+    isLoading,
+    changePercent,
+    error,
+  } = liveMarket;
 
-    enabled: validSymbol,
+  const marketSession = getMarketSession();
 
-    staleTime: 300000,
+  const marketOpen =
+    marketSession === 'OPEN';
 
-    retry: false,
-  });
-
-
-  const quoteQuery = useQuery({
-
-    queryKey: ['trading-quote', symbol],
-
-    queryFn: ({ signal }) =>
-      getMarketQuote(symbol, signal),
-
-    enabled: validSymbol,
-
-    staleTime: 5000,
-
-    refetchInterval: () =>
-      isRegularMarketSession()
-        ? 15000
-        : false,
-
-    refetchOnWindowFocus: false,
-
-    retry: false,
-  });
-
-
-  const instrument = instrumentQuery.data;
-
-  const quote = quoteQuery.data;
-
-  const marketPrice = quote?.ltp;
+  const isLive =
+    marketOpen &&
+    isConnected &&
+    isFreshTick &&
+    source === 'WEBSOCKET';
 
   const fetchedAt = Date.parse(
     quote?.fetchedAt ?? ''
@@ -95,104 +90,102 @@ export default function TradingPage() {
 
   const quoteAge = Date.now() - fetchedAt;
 
+  const restQuoteFresh =
+    Boolean(quote) &&
+    quote.stale === false &&
+    !quoteQuery.isError &&
+    Number.isFinite(fetchedAt) &&
+    quoteAge >= 0 &&
+    quoteAge <= 15000;
+
+  const validPrice =
+    marketPrice != null &&
+    Number.isFinite(Number(marketPrice)) &&
+    Number(marketPrice) > 0;
+
   const quoteStale =
+    !marketOpen ||
+    !validPrice ||
+    (
+      source === 'WEBSOCKET'
+        ? !isFreshTick
+        : !restQuoteFresh
+    );
 
-    !quote ||
+  const updatedAt =
+    source === 'WEBSOCKET'
+      ? Date.parse(tick?.exchangeTimestamp ?? '')
+      : fetchedAt;
 
-    quote.stale === true ||
-
-    quoteQuery.isError ||
-
-    !Number.isFinite(fetchedAt) ||
-
-    quoteAge < 0 ||
-
-    quoteAge > 15000 ||
-
-    !Number.isFinite(Number(marketPrice)) ||
-
-    Number(marketPrice) <= 0;
-
-
-  const marketOpen = isRegularMarketSession();
-
+  const sourceLabel =
+    isLive
+      ? 'Live WebSocket'
+      : source === 'REST'
+        ? restQuoteFresh
+          ? 'REST Quote'
+          : 'Cached REST Quote'
+        : source === 'WEBSOCKET'
+          ? 'Last Received Tick'
+          : 'Unavailable';
 
   if (!validSymbol) {
-
     return (
-
       <Card className="space-y-4 p-6">
 
         <h2 className="text-lg font-semibold">
-
           Invalid stock symbol
-
         </h2>
 
         <Link
           to={ROUTES.MARKET}
           className="text-primary"
         >
-
           Return to Markets
-
         </Link>
 
       </Card>
     );
   }
 
-
   return (
-
     <div className="space-y-6">
 
       <Link
-
         to={ROUTES.MARKET}
-
         className="inline-flex items-center gap-2 text-sm text-text-secondary hover:text-primary"
-
       >
-
         <ArrowLeft size={16} />
-
         Back to Markets
-
       </Link>
 
-
       <PageHeader
-
         title={`${symbol} Trading Terminal`}
-
         description={
           instrument?.name ??
           instrument?.companyName ??
           'NSE Equity · Paper Trading'
         }
-
       >
 
-        <div className={`rounded-full px-3 py-1 text-xs ${marketOpen
-            ? 'bg-emerald-500/10 text-emerald-400'
-            : 'bg-amber-500/10 text-amber-400'
-          }`}>
-
+        <div
+          className={`rounded-full px-3 py-1 text-xs ${
+            marketOpen
+              ? 'bg-emerald-500/10 text-emerald-400'
+              : 'bg-amber-500/10 text-amber-400'
+          }`}
+        >
           {marketOpen
             ? 'Regular Session'
-            : 'Market Closed'}
-
+            : marketSession === 'PRE_MARKET'
+              ? 'Pre-Market'
+              : 'Market Closed'}
         </div>
 
       </PageHeader>
 
-
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
 
         <div className="min-w-0 space-y-6">
-
-          {/* Market quote */}
 
           <Card className="space-y-5 p-5">
 
@@ -200,49 +193,70 @@ export default function TradingPage() {
 
               <div>
 
-                <p className="text-sm text-text-secondary">
+                <div className="flex items-center gap-2">
 
-                  Last Traded Price
+                  <p className="text-sm text-text-secondary">
+                    Last Traded Price
+                  </p>
 
-                </p>
+                  {isLive && (
+                    <span className="flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-1 text-xs text-emerald-400">
 
-                <h2 className="mt-2 text-3xl font-bold">
+                      <Radio
+                        size={12}
+                        className="animate-pulse"
+                      />
 
-                  {quoteQuery.isPending
+                      LIVE
 
+                    </span>
+                  )}
+
+                </div>
+
+                <h2 className="mt-2 text-3xl font-bold tabular-nums">
+
+                  {isLoading && !validPrice
                     ? 'Loading...'
-
                     : formatCurrency(marketPrice)}
 
                 </h2>
 
+                {changePercent != null && (
+
+                  <p
+                    className={`mt-2 text-sm font-medium ${
+                      changePercent > 0
+                        ? 'text-emerald-400'
+                        : changePercent < 0
+                          ? 'text-red-400'
+                          : 'text-text-secondary'
+                    }`}
+                  >
+
+                    {changePercent > 0 ? '+' : ''}
+                    {Number(changePercent).toFixed(2)}%
+
+                  </p>
+
+                )}
+
               </div>
 
-
               <button
-
                 type="button"
-
                 disabled={quoteQuery.isFetching}
-
-                onClick={() =>
-                  quoteQuery.refetch()
-                }
-
+                onClick={() => quoteQuery.refetch()}
                 className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50"
-
               >
 
                 <RefreshCw
-
                   size={15}
-
                   className={
                     quoteQuery.isFetching
                       ? 'animate-spin'
                       : ''
                   }
-
                 />
 
                 Refresh
@@ -251,39 +265,28 @@ export default function TradingPage() {
 
             </div>
 
+            {/* Session OHLC from REST quote */}
 
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
 
               {[
-
                 ['Open', quote?.open],
-
                 ['High', quote?.high],
-
                 ['Low', quote?.low],
-
                 ['Previous Close', quote?.close],
-
               ].map(([label, value]) => (
 
                 <div
-
                   key={label}
-
                   className="rounded-lg border border-border bg-background p-3"
-
                 >
 
                   <p className="text-xs text-text-secondary">
-
                     {label}
-
                   </p>
 
                   <p className="mt-2 font-medium">
-
                     {formatCurrency(value)}
-
                   </p>
 
                 </div>
@@ -292,6 +295,7 @@ export default function TradingPage() {
 
             </div>
 
+            {/* Market data source */}
 
             <div className="flex flex-wrap items-center gap-3 text-xs text-text-secondary">
 
@@ -300,37 +304,27 @@ export default function TradingPage() {
                 className="text-primary"
               />
 
-              <span>
+              <span>Angel One · NSE</span>
 
-                Angel One · NSE
-
+              <span
+                className={
+                  isLive
+                    ? 'text-emerald-400'
+                    : 'text-amber-400'
+                }
+              >
+                {sourceLabel}
               </span>
 
-              <span className={
-                quoteStale
-                  ? 'text-amber-400'
-                  : 'text-emerald-400'
-              }>
-
-                {quoteStale
-                  ? 'Stale / Unavailable'
-                  : 'Recently Fetched'}
-
-              </span>
-
-              {Number.isFinite(fetchedAt) && (
+              {Number.isFinite(updatedAt) && (
 
                 <span>
 
                   Updated: {
-
-                    new Date(fetchedAt)
+                    new Date(updatedAt)
                       .toLocaleTimeString('en-IN', {
-
                         timeZone: 'Asia/Kolkata',
-
                       })
-
                   } IST
 
                 </span>
@@ -339,14 +333,35 @@ export default function TradingPage() {
 
             </div>
 
+            {/* Connection and freshness warning */}
 
-            {quoteQuery.isError && (
+            {marketOpen && !isLive && (
+
+              <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-400">
+
+                {quoteStale
+                  ? 'Fresh market data unavailable. Market order submission is restricted.'
+                  : 'Live stream unavailable. Using REST market quotes.'}
+
+              </div>
+
+            )}
+
+            {!marketOpen && (
+
+              <div className="rounded-lg border border-border p-3 text-xs text-text-secondary">
+
+                Market is closed. Displaying the latest available market data.
+
+              </div>
+
+            )}
+
+            {error && !validPrice && (
 
               <p className="text-sm text-red-400">
 
-                {getApiErrorMessage(
-                  quoteQuery.error
-                )}
+                {getApiErrorMessage(error)}
 
               </p>
 
@@ -354,8 +369,7 @@ export default function TradingPage() {
 
           </Card>
 
-
-          {/* Chart integration */}
+          {/* Real-time chart */}
 
           <ChartPanel
             key={symbol}
@@ -364,23 +378,19 @@ export default function TradingPage() {
 
         </div>
 
-
-        {/* Order entry panel */}
+        {/* Shared live market price */}
 
         <PaperOrderForm
-
           key={symbol}
-
           symbol={symbol}
-
           marketPrice={marketPrice}
-
           quoteStale={quoteStale}
-
         />
 
       </div>
-          <RecentPaperOrders />
+
+      <RecentPaperOrders />
+
     </div>
   );
 }

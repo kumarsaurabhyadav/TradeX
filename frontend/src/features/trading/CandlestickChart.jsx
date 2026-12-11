@@ -15,14 +15,42 @@ import {
   formatChartTime,
 } from './chartUtils';
 
+const EMPTY_CANDLES = [];
+
+function isValidCandle(candle) {
+  if (!candle) {
+    return false;
+  }
+
+  const { time, open, high, low, close } = candle;
+
+  return (
+    [time, open, high, low, close].every(Number.isFinite) &&
+    open > 0 &&
+    high > 0 &&
+    low > 0 &&
+    close > 0 &&
+    high >= Math.max(open, close) &&
+    low <= Math.min(open, close)
+  );
+}
+
+function toChartCandle(candle) {
+  return {
+    time: candle.time,
+    open: candle.open,
+    high: candle.high,
+    low: candle.low,
+    close: candle.close,
+  };
+}
 
 export default function CandlestickChart({
-  candles = [],
+  candles = EMPTY_CANDLES,
   liveCandle = null,
   height = 420,
   showTime = true,
 }) {
-
   const containerRef = useRef(null);
 
   const chartRef = useRef(null);
@@ -31,13 +59,17 @@ export default function CandlestickChart({
 
   const volumeSeriesRef = useRef(null);
 
+  const liveCandlesRef = useRef(new Map());
+
+  const lastRenderedTimeRef = useRef(null);
+
+  const initializedRef = useRef(false);
 
   // ==========================================
   // 1. Initialize chart
   // ==========================================
 
   useEffect(() => {
-
     const container = containerRef.current;
 
     if (!container) {
@@ -45,9 +77,7 @@ export default function CandlestickChart({
     }
 
     const chart = createChart(container, {
-
       width: container.clientWidth,
-
       height,
 
       layout: {
@@ -57,7 +87,6 @@ export default function CandlestickChart({
         },
 
         textColor: CHART_COLORS.text,
-
         fontSize: 12,
       },
 
@@ -88,31 +117,30 @@ export default function CandlestickChart({
         borderColor: CHART_COLORS.border,
 
         timeVisible: showTime,
-
         secondsVisible: false,
-
         rightOffset: 5,
 
-        tickMarkFormatter: (time, type) => {
+        shiftVisibleRangeOnNewBar: true,
 
+        tickMarkFormatter: (time, type) => {
           const date = new Date(time * 1000);
 
-          const options = type >= 3
-            ? {
-                hour: '2-digit',
-                minute: '2-digit',
-                hourCycle: 'h23',
-              }
-            : {
-                day: '2-digit',
-                month: 'short',
-              };
+          const options =
+            type >= 3
+              ? {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  hourCycle: 'h23',
+                }
+              : {
+                  day: '2-digit',
+                  month: 'short',
+                };
 
           return new Intl.DateTimeFormat('en-IN', {
             timeZone: 'Asia/Kolkata',
             ...options,
           }).format(date);
-
         },
       },
 
@@ -126,33 +154,25 @@ export default function CandlestickChart({
       },
 
       handleScroll: true,
-
       handleScale: true,
-
     });
-
-
-    // Candlestick series
 
     const candleSeries = chart.addSeries(
       CandlestickSeries,
       {
         upColor: CHART_COLORS.bullish,
-
         downColor: CHART_COLORS.bearish,
 
         borderUpColor: CHART_COLORS.bullish,
-
         borderDownColor: CHART_COLORS.bearish,
 
         wickUpColor: CHART_COLORS.bullish,
-
         wickDownColor: CHART_COLORS.bearish,
+
+        priceLineVisible: true,
+        lastValueVisible: true,
       }
     );
-
-
-    // Volume histogram
 
     const volumeSeries = chart.addSeries(
       HistogramSeries,
@@ -164,7 +184,6 @@ export default function CandlestickChart({
         priceScaleId: '',
 
         priceLineVisible: false,
-
         lastValueVisible: false,
       }
     );
@@ -176,37 +195,31 @@ export default function CandlestickChart({
       },
     });
 
-
-    // Store chart references
-
     chartRef.current = chart;
 
     candleSeriesRef.current = candleSeries;
 
     volumeSeriesRef.current = volumeSeries;
 
+    initializedRef.current = false;
 
-    // Responsive chart
+    lastRenderedTimeRef.current = null;
 
     const resizeObserver = new ResizeObserver(
       ([entry]) => {
+        const width = Math.floor(
+          entry.contentRect.width
+        );
 
-        chart.applyOptions({
-          width: Math.floor(
-            entry.contentRect.width
-          ),
-        });
-
+        if (width > 0) {
+          chart.applyOptions({ width });
+        }
       }
     );
 
     resizeObserver.observe(container);
 
-
-    // Cleanup
-
     return () => {
-
       resizeObserver.disconnect();
 
       chart.remove();
@@ -217,129 +230,200 @@ export default function CandlestickChart({
 
       volumeSeriesRef.current = null;
 
-    };
+      initializedRef.current = false;
 
+      lastRenderedTimeRef.current = null;
+    };
   }, [height, showTime]);
 
-
   // ==========================================
-  // 2. Load historical candles
+  // 2. Load and reconcile historical candles
   // ==========================================
 
   useEffect(() => {
+    const chart = chartRef.current;
 
-    if (
-      !candleSeriesRef.current ||
-      !volumeSeriesRef.current
-    ) {
+    const candleSeries = candleSeriesRef.current;
+
+    const volumeSeries = volumeSeriesRef.current;
+
+    if (!chart || !candleSeries || !volumeSeries) {
       return;
     }
 
-    candleSeriesRef.current.setData(
-      candles.map(
-        ({ time, open, high, low, close }) => ({
-          time,
-          open,
-          high,
-          low,
-          close,
-        })
-      )
-    );
+    const historicalMap = new Map();
 
-    volumeSeriesRef.current.setData(
+    for (const candle of candles) {
+      if (isValidCandle(candle)) {
+        historicalMap.set(
+          candle.time,
+          toChartCandle(candle)
+        );
+      }
+    }
+
+    const historicalTimes = [
+      ...historicalMap.keys(),
+    ];
+
+    const latestHistoricalTime =
+      historicalTimes.length > 0
+        ? Math.max(...historicalTimes)
+        : null;
+
+    // Merge locally generated live candles.
+
+    for (const [time, live] of liveCandlesRef.current) {
+      const historical = historicalMap.get(time);
+
+      if (
+        historical &&
+        latestHistoricalTime !== null &&
+        time < latestHistoricalTime
+      ) {
+        // Completed historical candle is authoritative.
+
+        liveCandlesRef.current.delete(time);
+
+        continue;
+      }
+
+      if (historical) {
+        historicalMap.set(time, {
+          time,
+
+          open: historical.open,
+
+          high: Math.max(
+            historical.high,
+            live.high
+          ),
+
+          low: Math.min(
+            historical.low,
+            live.low
+          ),
+
+          close: live.close,
+        });
+      } else {
+        historicalMap.set(time, live);
+      }
+    }
+
+    const mergedCandles = [
+      ...historicalMap.values(),
+    ].sort((a, b) => a.time - b.time);
+
+    const timeScale = chart.timeScale();
+
+    const visibleRange = initializedRef.current
+      ? timeScale.getVisibleRange()
+      : null;
+
+    const wasFollowingLatest =
+      initializedRef.current &&
+      timeScale.scrollPosition() <= 5;
+
+    candleSeries.setData(mergedCandles);
+
+    volumeSeries.setData(
       createVolumeData(candles)
     );
 
-    if (candles.length > 0) {
+    lastRenderedTimeRef.current =
+      mergedCandles.length > 0
+        ? mergedCandles[
+            mergedCandles.length - 1
+          ].time
+        : null;
 
-      chartRef.current?.timeScale().fitContent();
-
+    if (mergedCandles.length === 0) {
+      return;
     }
 
+    if (!initializedRef.current) {
+      timeScale.fitContent();
+
+      initializedRef.current = true;
+    } else if (visibleRange) {
+      timeScale.setVisibleRange(visibleRange);
+
+      if (wasFollowingLatest) {
+        timeScale.scrollToRealTime();
+      }
+    }
   }, [candles, height, showTime]);
 
-
   // ==========================================
-  // 3. Update live candle
+  // 3. Incremental real-time candle updates
   // ==========================================
 
   useEffect(() => {
-
-    if (
-      !candleSeriesRef.current ||
-      !liveCandle
-    ) {
-      return;
-    }
-
-    const {
-      time,
-      open,
-      high,
-      low,
-      close,
-    } = liveCandle;
-
-
-    // Validate candle values
-
-    if (
-      ![time, open, high, low, close]
-        .every(Number.isFinite)
-    ) {
-      return;
-    }
-
-
     const series = candleSeriesRef.current;
 
-    const existingData = series.data();
-
-    const lastCandle =
-      existingData[existingData.length - 1];
-
-
-    // Ignore older candles
+    const chart = chartRef.current;
 
     if (
-      lastCandle &&
-      time < lastCandle.time
+      !series ||
+      !chart ||
+      !isValidCandle(liveCandle)
     ) {
       return;
     }
 
+    const candle = toChartCandle(liveCandle);
 
-    // Update current candle or create new candle
+    const lastTime = lastRenderedTimeRef.current;
 
-    series.update({
-      time,
-      open,
-      high,
-      low,
-      close,
-    });
+    // Ignore out-of-order candles.
 
-  }, [
-    liveCandle,
-    candles,
-    height,
-    showTime,
-  ]);
+    if (
+      lastTime !== null &&
+      candle.time < lastTime
+    ) {
+      return;
+    }
 
+    liveCandlesRef.current.set(
+      candle.time,
+      candle
+    );
+
+    // Bound memory usage.
+
+    while (liveCandlesRef.current.size > 5000) {
+      const oldestTime =
+        liveCandlesRef.current.keys().next().value;
+
+      liveCandlesRef.current.delete(oldestTime);
+    }
+
+    // Update existing candle or append a new candle.
+
+    series.update(candle);
+
+    lastRenderedTimeRef.current = candle.time;
+
+    if (!initializedRef.current) {
+      chart.timeScale().fitContent();
+
+      initializedRef.current = true;
+    }
+
+    // Do not fabricate live trading volume.
+
+  }, [liveCandle, candles, height, showTime]);
 
   // ==========================================
   // 4. Render chart container
   // ==========================================
 
   return (
-
     <div
       ref={containerRef}
       className="w-full min-w-0 overflow-hidden"
       style={{ height }}
     />
-
   );
-
 }
