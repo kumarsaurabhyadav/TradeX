@@ -5,12 +5,13 @@ import authReducer from '../../features/auth/authSlice';
 import notificationReducer from '../../features/notifications/notificationSlice';
 
 import {
-
   saveStoredSession,
-
   clearStoredSession,
-
 } from '../../features/auth/authStorage';
+
+import {
+  saveStoredNotifications,
+} from '../../features/notifications/notificationStorage';
 
 
 // ==========================================
@@ -33,45 +34,133 @@ export const store = configureStore({
 
 
 // ==========================================
-// TRACK PREVIOUS AUTHENTICATION STATE
+// USER IDENTITY
 // ==========================================
 
-let previousAuthState = store.getState().auth;
+function getUserId(user) {
+
+  return user?.userId ??
+
+    user?.id ??
+
+    user?.email ??
+
+    null;
+
+}
 
 
 // ==========================================
-// PERSIST AUTHENTICATION CHANGES
+// TRACK PREVIOUS STATE
+// ==========================================
+
+let previousAuthState =
+  store.getState().auth;
+
+let previousNotificationState =
+  store.getState().notifications;
+
+
+// ==========================================
+// PERSIST REDUX STATE
 // ==========================================
 
 store.subscribe(() => {
 
-  const currentAuthState = store.getState().auth;
+  const state = store.getState();
+
+  const currentAuthState = state.auth;
+
+  const currentNotificationState =
+    state.notifications;
 
 
-  // Ignore unrelated Redux updates.
+  // ========================================
+  // AUTHENTICATION PERSISTENCE
+  // ========================================
 
-  if (currentAuthState === previousAuthState) {
+  if (currentAuthState !== previousAuthState) {
 
-    return;
+    previousAuthState = currentAuthState;
+
+    if (
+      currentAuthState.isAuthenticated &&
+      currentAuthState.accessToken
+    ) {
+
+      saveStoredSession(currentAuthState);
+
+    } else {
+
+      clearStoredSession();
+
+    }
+
   }
 
 
-  previousAuthState = currentAuthState;
-
+  // ========================================
+  // NOTIFICATION PERSISTENCE
+  // ========================================
 
   if (
-
-    currentAuthState.isAuthenticated &&
-
-    currentAuthState.accessToken
-
+    currentNotificationState !==
+    previousNotificationState
   ) {
 
-    saveStoredSession(currentAuthState);
+    const oldNotificationState =
+      previousNotificationState;
 
-  } else {
+    previousNotificationState =
+      currentNotificationState;
 
-    clearStoredSession();
+
+    const currentUserId = getUserId(
+      currentAuthState.user
+    );
+
+
+    // Only persist notifications belonging
+    // to the authenticated trader.
+
+    if (
+      !currentAuthState.isAuthenticated ||
+      currentAuthState.user?.role !== 'TRADER' ||
+      currentUserId == null ||
+      currentNotificationState.ownerId !== currentUserId
+    ) {
+      return;
+    }
+
+
+    // Initialization must not overwrite
+    // previously stored notifications.
+
+    if (
+      oldNotificationState.ownerId !==
+      currentNotificationState.ownerId
+    ) {
+      return;
+    }
+
+
+    // Ignore unchanged notification arrays.
+
+    if (
+      oldNotificationState.notifications ===
+      currentNotificationState.notifications
+    ) {
+      return;
+    }
+
+
+    saveStoredNotifications(
+
+      currentUserId,
+
+      currentNotificationState.notifications
+
+    );
 
   }
 

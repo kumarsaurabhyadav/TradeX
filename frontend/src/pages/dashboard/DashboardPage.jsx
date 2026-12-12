@@ -31,16 +31,16 @@ import {
 } from '../../features/dashboard/useDashboardData';
 
 import {
-  isRegularMarketSession,
-} from '../../features/papertrading/paperTradingUtils';
-
-import {
   useAppSelector,
 } from '../../hooks/useAppSelector';
 
 import {
   ROUTES,
 } from '../../constants/routes';
+
+import PortfolioLiveStatus from '../../features/papertrading/PortfolioLiveStatus';
+
+import PortfolioAllocation from '../../features/papertrading/PortfolioAllocation';
 
 
 // ==========================================
@@ -57,8 +57,11 @@ export default function DashboardPage() {
   const dashboard = useDashboardData();
 
 
-  const marketOpen =
-    isRegularMarketSession();
+  const marketOpen = dashboard.isMarketOpen;
+
+  const marketSession = dashboard.marketSession;
+
+  const portfolio = dashboard.portfolio;
 
 
   const displayName =
@@ -140,21 +143,25 @@ export default function DashboardPage() {
 
       <div className="flex flex-wrap items-center gap-4 text-xs text-text-secondary">
 
-        <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 ${
+        <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 ${marketOpen
 
-          marketOpen
+          ? 'bg-emerald-500/10 text-emerald-400'
 
-            ? 'bg-emerald-500/10 text-emerald-400'
+          : 'bg-amber-500/10 text-amber-400'
 
-            : 'bg-amber-500/10 text-amber-400'
-
-        }`}>
+          }`}>
 
           <span className="h-2 w-2 rounded-full bg-current" />
 
-          {marketOpen
+          {marketSession === 'OPEN'
+
             ? 'Regular Market Session'
-            : 'Market Closed'}
+
+            : marketSession === 'PRE_MARKET'
+
+              ? 'Pre-Market Session'
+
+              : 'Market Closed'}
 
         </span>
 
@@ -252,6 +259,114 @@ export default function DashboardPage() {
         </div>
 
       )}
+      {/* ==============================
+    MARKET DATA WARNING
+============================== */}
+
+      {marketOpen &&
+        (
+          dashboard.isMarketDataError ||
+          dashboard.isSubscriptionError
+        ) && (
+
+          <div
+            role="alert"
+            className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-4"
+          >
+
+            <AlertTriangle
+
+              size={20}
+
+              className="shrink-0 text-amber-400"
+
+            />
+
+            <div>
+
+              <p className="text-sm font-medium text-amber-400">
+
+                Some live market data is unavailable
+
+              </p>
+
+              <p className="mt-1 text-xs text-text-secondary">
+
+                Portfolio valuation may use available
+                REST quotes or previously received
+                market prices.
+
+              </p>
+
+            </div>
+
+          </div>
+
+        )}
+
+      {/* ==============================
+    SUBSCRIPTION CAPACITY WARNING
+============================== */}
+
+      {dashboard.subscriptionCapacityExceeded && (
+
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-4"
+        >
+
+          <AlertTriangle
+
+            size={20}
+
+            className="shrink-0 text-amber-400"
+
+          />
+
+          <div>
+
+            <p className="text-sm font-medium text-amber-400">
+
+              Portfolio live capacity reached
+
+            </p>
+
+            <p className="mt-1 text-xs text-text-secondary">
+
+              Live market data requested for{' '}
+
+              {dashboard.selectedSymbolCount}
+
+              {' '}of{' '}
+
+              {dashboard.requestedSymbolCount}
+
+              {' '}portfolio stocks.
+
+              Remaining holdings use available
+              backend valuation data.
+
+            </p>
+
+          </div>
+
+        </div>
+
+      )}
+
+      {/* ==============================
+    LIVE PORTFOLIO STATUS
+============================== */}
+
+      <PortfolioLiveStatus
+
+        portfolio={portfolio}
+
+        marketSession={marketSession}
+
+        isConnected={dashboard.isMarketConnected}
+
+      />
 
 
       {/* ==============================
@@ -325,6 +440,18 @@ export default function DashboardPage() {
         />
 
       </div>
+
+      {/* ==============================
+    PORTFOLIO ALLOCATION
+============================== */}
+
+      <PortfolioAllocation
+
+        portfolio={portfolio}
+
+        isLoading={dashboard.isPortfolioLoading}
+
+      />
 
 
       {/* ==============================

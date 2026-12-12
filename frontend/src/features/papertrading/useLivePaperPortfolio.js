@@ -1,8 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
+import { useMemo } from 'react';
 
 import {
   usePaperPortfolio,
@@ -13,11 +9,21 @@ import {
 } from '../marketdata/useLiveWatchlist';
 
 import {
+  MAX_BATCH_QUOTE_SYMBOLS,
+} from '../marketdata/marketSymbolUtils';
+
+import {
   calculateLivePortfolio,
   getPortfolioSymbols,
 } from './portfolioValuationUtils';
 
-const VALUATION_CHECK_INTERVAL_MS = 5000;
+
+// ==========================================
+// CONFIGURATION
+// ==========================================
+
+const MAX_PORTFOLIO_SYMBOLS =
+  MAX_BATCH_QUOTE_SYMBOLS;
 
 
 // ==========================================
@@ -29,8 +35,6 @@ export function useLivePaperPortfolio() {
   const portfolioQuery = usePaperPortfolio();
 
   const snapshot = portfolioQuery.data;
-
-  const [now, setNow] = useState(Date.now);
 
 
   // ==========================================
@@ -47,27 +51,20 @@ export function useLivePaperPortfolio() {
 
 
   // ==========================================
-  // SUBSCRIBE TO PORTFOLIO MARKET DATA
+  // PORTFOLIO MARKET DATA
   // ==========================================
 
-  const marketData = useLiveWatchlist(symbols);
+  const marketData = useLiveWatchlist(
 
+    symbols,
 
-  // ==========================================
-  // PERIODIC FRESHNESS CHECK
-  // ==========================================
+    {
 
-  useEffect(() => {
+      maxSymbols: MAX_PORTFOLIO_SYMBOLS,
 
-    const timer = setInterval(() => {
+    }
 
-      setNow(Date.now());
-
-    }, VALUATION_CHECK_INTERVAL_MS);
-
-    return () => clearInterval(timer);
-
-  }, []);
+  );
 
 
   // ==========================================
@@ -82,7 +79,7 @@ export function useLivePaperPortfolio() {
 
     {
 
-      now: Date.now(),
+      now: marketData.freshnessCheckedAt,
 
       marketOpen: marketData.isMarketOpen,
 
@@ -92,24 +89,31 @@ export function useLivePaperPortfolio() {
 
 
   // ==========================================
-  // REFRESH SNAPSHOT AND MARKET QUOTES
+  // REFRESH PORTFOLIO
   // ==========================================
 
   async function refreshPortfolio() {
 
     const requests = [
+
       portfolioQuery.refetch(),
+
     ];
 
-    if (symbols.length > 0) {
+
+    if (marketData.selectedSymbolCount > 0) {
 
       requests.push(
+
         marketData.refetchQuotes()
+
       );
 
     }
 
+
     return Promise.allSettled(requests);
+
   }
 
 
@@ -127,14 +131,41 @@ export function useLivePaperPortfolio() {
 
     symbols,
 
+
+    // Subscription capacity
+
+    maxLiveSymbols:
+      marketData.maxSymbols,
+
+    requestedSymbolCount:
+      marketData.requestedSymbolCount,
+
+    selectedSymbolCount:
+      marketData.selectedSymbolCount,
+
+    overflowSymbols:
+      marketData.overflowSymbols,
+
+    subscriptionCapacityExceeded:
+      marketData.subscriptionCapacityExceeded,
+
+
+    // Market session
+
     marketSession:
       marketData.marketSession,
 
     isMarketOpen:
       marketData.isMarketOpen,
 
+
+    // WebSocket connection
+
     isConnected:
       marketData.isConnected,
+
+
+    // Portfolio valuation
 
     hasLiveValuation:
       portfolio?.hasLiveValuation ?? false,
@@ -145,19 +176,38 @@ export function useLivePaperPortfolio() {
     liveHoldings:
       portfolio?.liveHoldings ?? 0,
 
+
+    // Market data states
+
     isMarketDataFetching:
       marketData.isFetching,
 
     isMarketDataError:
       marketData.isError,
 
+    isSubscriptionError:
+      marketData.isSubscriptionError,
+
+
+    // Combined fetching state
+
     isFetching:
+
       portfolioQuery.isFetching ||
+
       marketData.isFetching,
+
+
+    // Manual refresh
 
     refetch: refreshPortfolio,
 
-    freshnessCheckedAt: now,
+
+    // Freshness timestamp
+
+    freshnessCheckedAt:
+      marketData.freshnessCheckedAt,
 
   };
+
 }

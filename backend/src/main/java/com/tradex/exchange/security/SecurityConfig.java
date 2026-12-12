@@ -232,6 +232,21 @@ public class SecurityConfig {
                                 HttpMethod.POST,
                                 "/api/v1/marketdata/stream/ensure/*"
                         ).hasAnyRole("ADMIN", "TRADER")
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/paper-notifications",
+                                "/api/v1/paper-notifications/unread/count"
+                        ).hasRole("TRADER")
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/v1/paper-notifications/*/read",
+                                "/api/v1/paper-notifications/read-all"
+                        ).hasRole("TRADER")
+                        .requestMatchers(
+                                HttpMethod.DELETE,
+                                "/api/v1/paper-notifications",
+                                "/api/v1/paper-notifications/*"
+                        ).hasRole("TRADER")
                         .anyRequest().denyAll())
                 .exceptionHandling(exception -> exception
                         .authenticationEntryPoint(

@@ -21,6 +21,8 @@ import HoldingsTable from '../../features/papertrading/HoldingsTable';
 
 import PortfolioLiveStatus from '../../features/papertrading/PortfolioLiveStatus';
 
+import PortfolioAllocation from '../../features/papertrading/PortfolioAllocation';
+
 import {
   useLivePaperPortfolio,
 } from '../../features/papertrading/useLivePaperPortfolio';
@@ -415,11 +417,10 @@ export default function PortfolioPage() {
         {/* Market session badge */}
 
         <span
-          className={`rounded-full px-3 py-1 ${
-            marketOpen
-              ? 'bg-emerald-500/10 text-emerald-400'
-              : 'bg-amber-500/10 text-amber-400'
-          }`}
+          className={`rounded-full px-3 py-1 ${marketOpen
+            ? 'bg-emerald-500/10 text-emerald-400'
+            : 'bg-amber-500/10 text-amber-400'
+            }`}
         >
 
           {marketSessionLabel}
@@ -447,15 +448,15 @@ export default function PortfolioPage() {
         {portfolio?.hasLiveValuation &&
           liveCalculatedAt && (
 
-          <span className="flex items-center gap-2 text-emerald-400">
+            <span className="flex items-center gap-2 text-emerald-400">
 
-            <Clock size={14} />
+              <Clock size={14} />
 
-            Valuation calculated: {liveCalculatedAt} IST
+              Valuation calculated: {liveCalculatedAt} IST
 
-          </span>
+            </span>
 
-        )}
+          )}
 
       </div>
 
@@ -568,43 +569,137 @@ export default function PortfolioPage() {
       {marketOpen &&
         portfolioQuery.isMarketDataError && (
 
+          <div
+
+            role="alert"
+
+            className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-4"
+
+          >
+
+            <AlertTriangle
+
+              size={20}
+
+              className="shrink-0 text-amber-400"
+
+            />
+
+            <div>
+
+              <p className="text-sm font-medium text-amber-400">
+
+                Market data temporarily unavailable
+
+              </p>
+
+              <p className="mt-1 text-xs text-text-secondary">
+
+                Market quotes could not be refreshed.
+                Portfolio valuation may use the latest
+                available market data.
+
+              </p>
+
+            </div>
+
+          </div>
+
+        )}
+
+      {/* =====================================
+    SUBSCRIPTION CAPACITY WARNING
+====================================== */}
+
+      {portfolioQuery.subscriptionCapacityExceeded && (
+
         <div
-
           role="alert"
-
           className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-4"
-
         >
 
           <AlertTriangle
-
             size={20}
-
             className="shrink-0 text-amber-400"
-
           />
 
           <div>
 
             <p className="text-sm font-medium text-amber-400">
-
-              Market data temporarily unavailable
-
+              Live market data capacity reached
             </p>
 
             <p className="mt-1 text-xs text-text-secondary">
 
-              Market quotes could not be refreshed.
-              Portfolio valuation may use the latest
-              available market data.
+              Live market data has been requested for{' '}
+
+              {portfolioQuery.selectedSymbolCount ?? 0}
+
+              {' '}of{' '}
+
+              {portfolioQuery.requestedSymbolCount ?? 0}
+
+              {' '}portfolio stocks. Remaining stocks use
+              available backend valuation data.
 
             </p>
+
+            {portfolioQuery.overflowSymbols?.length > 0 && (
+
+              <p className="mt-2 break-words text-xs text-text-secondary">
+
+                Stocks outside live capacity:{' '}
+
+                {portfolioQuery.overflowSymbols.join(', ')}
+
+              </p>
+
+            )}
 
           </div>
 
         </div>
 
       )}
+
+      {/* =====================================
+    MARKET SUBSCRIPTION ERROR
+====================================== */}
+
+      {marketOpen &&
+        portfolioQuery.isSubscriptionError && (
+
+          <div
+            role="alert"
+            className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-4"
+          >
+
+            <AlertTriangle
+              size={20}
+              className="shrink-0 text-amber-400"
+            />
+
+            <div>
+
+              <p className="text-sm font-medium text-amber-400">
+
+                Some live subscriptions are unavailable
+
+              </p>
+
+              <p className="mt-1 text-xs text-text-secondary">
+
+                TradeX may use available REST quotes or
+                cached portfolio prices until live market
+                subscriptions recover.
+
+              </p>
+
+            </div>
+
+          </div>
+
+        )}
 
 
       {/* =====================================
@@ -662,43 +757,43 @@ export default function PortfolioPage() {
       {marketOpen &&
         portfolio?.containsStaleQuotes && (
 
-        <div
+          <div
 
-          role="alert"
+            role="alert"
 
-          className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-4"
+            className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-4"
 
-        >
+          >
 
-          <Clock
+            <Clock
 
-            size={20}
+              size={20}
 
-            className="shrink-0 text-amber-400"
+              className="shrink-0 text-amber-400"
 
-          />
+            />
 
-          <div>
+            <div>
 
-            <p className="text-sm font-medium text-amber-400">
+              <p className="text-sm font-medium text-amber-400">
 
-              Portfolio contains stale market prices
+                Portfolio contains stale market prices
 
-            </p>
+              </p>
 
-            <p className="mt-1 text-xs text-text-secondary">
+              <p className="mt-1 text-xs text-text-secondary">
 
-              Valuation includes last available prices
-              for {portfolio.staleHoldings ?? 0} holding(s).
-              Actual market prices may differ.
+                Valuation includes last available prices
+                for {portfolio.staleHoldings ?? 0} holding(s).
+                Actual market prices may differ.
 
-            </p>
+              </p>
+
+            </div>
 
           </div>
 
-        </div>
-
-      )}
+        )}
 
 
       {/* =====================================
@@ -732,6 +827,18 @@ export default function PortfolioPage() {
 
       />
 
+      {/* =====================================
+          PORTFOLIO ALLOCATION ANALYTICS
+        ====================================== */}
+
+      <PortfolioAllocation
+
+        portfolio={portfolio}
+
+        isLoading={portfolioQuery.isPending}
+
+      />
+
 
       {/* =====================================
           LOCKED WALLET FUNDS
@@ -760,8 +867,8 @@ export default function PortfolioPage() {
                 ? '—'
 
                 : formatCurrency(
-                    wallet.lockedBalance
-                  )}
+                  wallet.lockedBalance
+                )}
 
             </p>
 
@@ -928,13 +1035,13 @@ export default function PortfolioPage() {
           </div>
 
 
-        /* =====================================
-           EMPTY SEARCH RESULTS
-        ====================================== */
+          /* =====================================
+             EMPTY SEARCH RESULTS
+          ====================================== */
 
         ) : search.trim() &&
-            filteredHoldings.length === 0 &&
-            !portfolioQuery.isPending ? (
+          filteredHoldings.length === 0 &&
+          !portfolioQuery.isPending ? (
 
           <div className="space-y-3 p-8 text-center">
 
@@ -969,9 +1076,9 @@ export default function PortfolioPage() {
           </div>
 
 
-        /* =====================================
-           HOLDINGS TABLE
-        ====================================== */
+          /* =====================================
+             HOLDINGS TABLE
+          ====================================== */
 
         ) : (
 

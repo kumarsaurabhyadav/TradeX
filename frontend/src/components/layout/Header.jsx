@@ -2,7 +2,6 @@ import { useState } from 'react';
 
 import {
   Search,
-  Bell,
   Menu,
   UserRound,
   LogOut,
@@ -19,6 +18,8 @@ import { useAuth } from '../../features/auth/useAuth';
 import Button from '../ui/Button';
 
 import Badge from '../ui/Badge';
+
+import NotificationBell from '../../features/notifications/NotificationBell';
 
 export default function Header({ onMenuClick }) {
   const [search, setSearch] = useState('');
@@ -112,16 +113,11 @@ export default function Header({ onMenuClick }) {
 
       <div className="flex shrink-0 items-center gap-3">
 
-        <Button
-          variant="ghost"
-          size="icon"
-          disabled
-          title="Notifications coming soon"
-          aria-label="Notifications unavailable"
-          className="hidden sm:inline-flex"
-        >
-          <Bell size={20} />
-        </Button>
+        {user?.role === ROLES.TRADER && (
+
+          <NotificationBell />
+
+        )}
 
         <div className="hidden h-8 w-px bg-border sm:block" />
 

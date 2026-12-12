@@ -1,5 +1,3 @@
-import { useEffect } from 'react';
-
 import {
   useQueries,
 } from '@tanstack/react-query';

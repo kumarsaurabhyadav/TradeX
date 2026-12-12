@@ -2,13 +2,12 @@ package com.tradex.exchange.papertrading.service;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support
-    .TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import com.tradex.exchange.papertrading.event
-    .PaperTradingEvent;
-import com.tradex.exchange.papertrading.event
-    .PaperTradingEventType;
+import com.tradex.exchange.papertrading.event.PaperTradingEvent;
+import com.tradex.exchange.papertrading.event.PaperTradingEventType;
+import com.tradex.exchange.papertrading.model.PaperNotification;
+import com.tradex.exchange.papertrading.repository.PaperNotificationRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -19,10 +18,10 @@ public class PaperTradingEventPublisher {
 
     private final ApplicationEventPublisher eventPublisher;
 
+    private final PaperNotificationRepository notificationRepository;
 
-    // ==========================================
+
     // ORDER PLACED
-    // ==========================================
 
     public void publishOrderPlaced(
 
@@ -45,12 +44,11 @@ public class PaperTradingEventPublisher {
             stockId
 
         );
+
     }
 
 
-    // ==========================================
     // ORDER EXECUTED
-    // ==========================================
 
     public void publishOrderExecuted(
 
@@ -73,12 +71,11 @@ public class PaperTradingEventPublisher {
             stockId
 
         );
+
     }
 
 
-    // ==========================================
     // ORDER CANCELLED
-    // ==========================================
 
     public void publishOrderCancelled(
 
@@ -101,12 +98,11 @@ public class PaperTradingEventPublisher {
             stockId
 
         );
+
     }
 
 
-    // ==========================================
     // ORDER REJECTED
-    // ==========================================
 
     public void publishOrderRejected(
 
@@ -129,12 +125,11 @@ public class PaperTradingEventPublisher {
             stockId
 
         );
+
     }
 
 
-    // ==========================================
     // INTERNAL EVENT PUBLISHING
-    // ==========================================
 
     private void publish(
 
@@ -165,6 +160,7 @@ public class PaperTradingEventPublisher {
                 "Paper trading events require an active transaction"
 
             );
+
         }
 
 
@@ -183,6 +179,21 @@ public class PaperTradingEventPublisher {
             );
 
 
+        // Persist notification in the same
+        // transaction as the trading operation.
+
+        notificationRepository.save(
+
+            new PaperNotification(event)
+
+        );
+
+
+        // Existing AFTER_COMMIT listener
+        // delivers the WebSocket notification.
+
         eventPublisher.publishEvent(event);
+
     }
+
 }

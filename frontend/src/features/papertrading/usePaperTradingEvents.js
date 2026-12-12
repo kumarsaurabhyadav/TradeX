@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useRef } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+} from 'react';
 
 import { useDispatch } from 'react-redux';
 
@@ -11,29 +15,28 @@ import { store } from '../../app/store/store';
 import { websocketService } from '../../services/websocket/websocketService';
 
 import {
+  useNotificationHistorySync,
+} from '../notifications/useNotificationHistorySync';
 
+import {
   initializeNotifications,
-
+  hydrateNotifications,
   addNotification,
-
   resetNotifications,
-
 } from '../notifications/notificationSlice';
 
 import {
+  loadStoredNotifications,
+} from '../notifications/notificationStorage';
 
+import {
   PAPER_TRADING_DESTINATION,
-
   isPaperTradingEvent,
-
   createTradingNotification,
-
 } from './paperTradingEvents';
 
 import {
-
   PAPER_QUERY_KEYS,
-
 } from './usePaperTrading';
 
 
@@ -59,6 +62,7 @@ function getUserId(user) {
     user?.email ??
 
     null;
+
 }
 
 
@@ -109,6 +113,7 @@ function showTradingToast(notification) {
       );
 
   }
+
 }
 
 
@@ -135,14 +140,50 @@ export function usePaperTradingEvents({
 
 
   // ========================================
+  // NOTIFICATION HISTORY SYNCHRONIZATION
+  // ========================================
+
+  const {
+
+    syncNotificationHistory,
+
+  } = useNotificationHistorySync({
+
+    userId,
+
+    enabled,
+
+  });
+
+
+  // ========================================
   // INVALIDATE ACCOUNT QUERIES
   // ========================================
 
   const refreshAccountData = useCallback(() => {
 
-    if (!userId) {
+    if (!enabled || userId == null) {
 
       return;
+
+    }
+
+
+    const auth = store.getState().auth;
+
+
+    if (
+
+      !auth.isAuthenticated ||
+
+      auth.user?.role !== 'TRADER' ||
+
+      getUserId(auth.user) !== userId
+
+    ) {
+
+      return;
+
     }
 
 
@@ -159,9 +200,10 @@ export function usePaperTradingEvents({
         '[TradeX] Account refresh failed'
 
       );
+
     });
 
-  }, [queryClient, userId]);
+  }, [queryClient, userId, enabled]);
 
 
   // ========================================
@@ -173,13 +215,22 @@ export function usePaperTradingEvents({
     processedEventsRef.current.clear();
 
 
-    if (!enabled || !userId) {
+    if (!enabled || userId == null) {
 
       dispatch(resetNotifications());
 
       return;
+
     }
 
+
+    // Load locally persisted notifications.
+
+    const storedNotifications =
+      loadStoredNotifications(userId);
+
+
+    // Initialize user-specific state.
 
     dispatch(
 
@@ -187,7 +238,59 @@ export function usePaperTradingEvents({
 
     );
 
-  }, [dispatch, enabled, userId]);
+
+    // Restore previously saved notifications.
+
+    dispatch(
+
+      hydrateNotifications({
+
+        ownerId: userId,
+
+        notifications: storedNotifications,
+
+      })
+
+    );
+
+
+    // Prevent replaying restored notifications.
+
+    const currentNotifications =
+
+      store.getState().notifications.notifications;
+
+
+    currentNotifications.forEach(notification => {
+
+      processedEventsRef.current.add(
+
+        notification.id
+
+      );
+
+    });
+
+
+    // Recover notifications missed while offline.
+
+    void syncNotificationHistory({
+
+      force: true,
+
+    });
+
+  }, [
+
+    dispatch,
+
+    enabled,
+
+    userId,
+
+    syncNotificationHistory,
+
+  ]);
 
 
   // ========================================
@@ -196,9 +299,10 @@ export function usePaperTradingEvents({
 
   useEffect(() => {
 
-    if (!enabled || !userId) {
+    if (!enabled || userId == null) {
 
       return;
+
     }
 
 
@@ -213,7 +317,9 @@ export function usePaperTradingEvents({
 
     function isCurrentSession() {
 
-      const auth = store.getState().auth;
+      const state = store.getState();
+
+      const auth = state.auth;
 
 
       return (
@@ -224,9 +330,12 @@ export function usePaperTradingEvents({
 
         auth.user?.role === 'TRADER' &&
 
-        getUserId(auth.user) === userId
+        getUserId(auth.user) === userId &&
+
+        state.notifications.ownerId === userId
 
       );
+
     }
 
 
@@ -239,6 +348,7 @@ export function usePaperTradingEvents({
       if (refreshTimerRef.current !== null) {
 
         return;
+
       }
 
 
@@ -250,9 +360,45 @@ export function usePaperTradingEvents({
         if (isCurrentSession()) {
 
           refreshAccountData();
+
         }
 
       }, REFRESH_DELAY_MS);
+
+    }
+
+
+    // ======================================
+    // TRACK PROCESSED EVENT
+    // ======================================
+
+    function trackProcessedEvent(eventId) {
+
+      const processedEvents =
+        processedEventsRef.current;
+
+
+      processedEvents.add(eventId);
+
+
+      // Prevent unlimited memory growth.
+
+      while (
+
+        processedEvents.size >
+        MAX_PROCESSED_EVENTS
+
+      ) {
+
+        const oldestEventId =
+
+          processedEvents.values().next().value;
+
+
+        processedEvents.delete(oldestEventId);
+
+      }
+
     }
 
 
@@ -265,12 +411,16 @@ export function usePaperTradingEvents({
       if (!isCurrentSession()) {
 
         return;
+
       }
 
+
+      // Validate incoming event.
 
       if (!isPaperTradingEvent(event)) {
 
         return;
+
       }
 
 
@@ -283,34 +433,65 @@ export function usePaperTradingEvents({
       if (processedEvents.has(event.eventId)) {
 
         return;
+
       }
 
 
-      processedEvents.add(event.eventId);
+      // Remember event before further processing.
+
+      trackProcessedEvent(event.eventId);
 
 
-      // Prevent unlimited memory growth.
+      // ====================================
+      // CHECK REST-RECOVERED NOTIFICATIONS
+      // ====================================
 
-      if (
-        processedEvents.size >
-        MAX_PROCESSED_EVENTS
-      ) {
+      const notificationState =
 
-        const oldestEventId =
-          processedEvents.values().next().value;
+        store.getState().notifications;
 
 
-        processedEvents.delete(oldestEventId);
+      const alreadyRecovered =
+
+        notificationState.ownerId === userId &&
+
+        notificationState.notifications.some(
+
+          notification =>
+
+            notification.id === event.eventId
+
+        );
+
+
+      // Notification may already have been
+      // recovered through the REST history API.
+
+      if (alreadyRecovered) {
+
+        if (event.refreshRequired) {
+
+          scheduleAccountRefresh();
+
+        }
+
+        return;
+
       }
 
 
-      // Convert event to notification.
+      // ====================================
+      // CREATE NOTIFICATION
+      // ====================================
 
       const notification =
+
         createTradingNotification(event);
 
 
-      // Store notification in Redux.
+      // ====================================
+      // STORE NOTIFICATION
+      // ====================================
 
       dispatch(
 
@@ -325,7 +506,10 @@ export function usePaperTradingEvents({
       );
 
 
-      // Display realtime toast.
+      // ====================================
+      // DISPLAY REALTIME TOAST
+      // ====================================
+
       // Placement and cancellation already have
       // mutation success toasts in the existing UI.
 
@@ -338,15 +522,20 @@ export function usePaperTradingEvents({
       ) {
 
         showTradingToast(notification);
+
       }
 
 
-      // Refresh all related account queries.
+      // ====================================
+      // REFRESH ACCOUNT DATA
+      // ====================================
 
       if (event.refreshRequired) {
 
         scheduleAccountRefresh();
+
       }
+
     }
 
 
@@ -359,16 +548,19 @@ export function usePaperTradingEvents({
       if (!isCurrentSession()) {
 
         return;
+
       }
 
 
       const status =
+
         websocketService.getStatus();
 
 
       if (status !== 'connected') {
 
         return;
+
       }
 
 
@@ -379,6 +571,7 @@ export function usePaperTradingEvents({
 
 
       unsubscribeEvents =
+
         websocketService.subscribe(
 
           PAPER_TRADING_DESTINATION,
@@ -392,12 +585,25 @@ export function usePaperTradingEvents({
       // occurred while the socket was disconnected.
 
       scheduleAccountRefresh();
+
+
+      // Recover notifications generated while offline.
+
+      void syncNotificationHistory({
+
+        force: true,
+
+      });
+
     }
 
 
-    // Listen for connection and reconnection.
+    // ======================================
+    // LISTEN FOR CONNECTION CHANGES
+    // ======================================
 
     const unsubscribeStatus =
+
       websocketService.subscribeStatus(
 
         handleConnectionStatus
@@ -429,6 +635,7 @@ export function usePaperTradingEvents({
         clearTimeout(refreshTimerRef.current);
 
         refreshTimerRef.current = null;
+
       }
 
     };
@@ -440,6 +647,118 @@ export function usePaperTradingEvents({
     enabled,
 
     userId,
+
+    refreshAccountData,
+
+    syncNotificationHistory,
+
+  ]);
+
+
+  // ========================================
+  // RECOVER NOTIFICATIONS ON BROWSER RECONNECT
+  // ========================================
+
+  useEffect(() => {
+
+    if (!enabled || userId == null) {
+
+      return;
+
+    }
+
+
+    // ======================================
+    // BROWSER INTERNET RECONNECT
+    // ======================================
+
+    function handleOnline() {
+
+      void syncNotificationHistory({
+
+        force: true,
+
+      });
+
+
+      refreshAccountData();
+
+    }
+
+
+    // ======================================
+    // BROWSER TAB BECOMES VISIBLE
+    // ======================================
+
+    function handleVisibilityChange() {
+
+      if (
+
+        document.visibilityState === 'visible'
+
+      ) {
+
+        void syncNotificationHistory();
+
+      }
+
+    }
+
+
+    // ======================================
+    // REGISTER BROWSER LISTENERS
+    // ======================================
+
+    window.addEventListener(
+
+      'online',
+
+      handleOnline
+
+    );
+
+
+    document.addEventListener(
+
+      'visibilitychange',
+
+      handleVisibilityChange
+
+    );
+
+
+    // ======================================
+    // CLEANUP
+    // ======================================
+
+    return () => {
+
+      window.removeEventListener(
+
+        'online',
+
+        handleOnline
+
+      );
+
+
+      document.removeEventListener(
+
+        'visibilitychange',
+
+        handleVisibilityChange
+
+      );
+
+    };
+
+  }, [
+
+    enabled,
+
+    userId,
+
+    syncNotificationHistory,
 
     refreshAccountData,
 
