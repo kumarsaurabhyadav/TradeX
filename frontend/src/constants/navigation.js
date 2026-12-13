@@ -6,7 +6,9 @@ import {
   BriefcaseBusiness,
   Wallet,
   ArrowLeftRight,
-  ShieldCheck,
+  ChartCandlestick,
+  Users,
+  ScrollText,
 } from 'lucide-react';
 
 import { ROUTES } from './routes';
@@ -57,9 +59,45 @@ export const navigationItems = [
 
 export const adminNavigationItems = [
   {
-    label: 'Administration',
+    label: 'Overview',
     path: ROUTES.ADMIN,
-    icon: ShieldCheck,
+    icon: LayoutDashboard,
+  },
+
+  {
+    label: 'User Management',
+    path: ROUTES.ADMIN_USERS,
+    icon: Users,
+  },
+
+  {
+    label: 'Stock Management',
+    path: ROUTES.ADMIN_STOCKS,
+    icon: ChartCandlestick,
+  },
+
+  {
+    label: 'Order Management',
+    path: ROUTES.ADMIN_ORDERS,
+    icon: ClipboardList,
+  },
+
+  {
+    label: 'Trade Management',
+    path: ROUTES.ADMIN_TRADES,
+    icon: ArrowLeftRight,
+  },
+
+  {
+    label: 'Wallet Management',
+    path: ROUTES.ADMIN_WALLETS,
+    icon: Wallet,
+  },
+
+  {
+    label: 'Audit Logs',
+    path: ROUTES.ADMIN_AUDIT_LOGS,
+    icon: ScrollText,
   },
 
   {

@@ -40,8 +40,8 @@ const ForbiddenPage = lazy(() =>
   import('../../pages/errors/ForbiddenPage')
 );
 
-const ComingSoonPage = lazy(() =>
-  import('../../pages/errors/ComingSoonPage')
+const AdminDashboardPage = lazy(() =>
+  import('../../pages/admin/AdminDashboardPage')
 );
 
 const MarketPage = lazy(() =>
@@ -67,6 +67,34 @@ const TradesPage = lazy(() =>
 
 const WalletPage = lazy(() =>
   import('../../pages/wallet/WalletPage')
+);
+
+const AdminUsersPage = lazy(() =>
+  import('../../pages/admin/AdminUsersPage')
+);
+
+const AdminStocksPage = lazy(() =>
+  import('../../pages/admin/AdminStocksPage')
+);
+
+const AdminOrdersPage = lazy(() =>
+  import('../../pages/admin/AdminOrdersPage')
+);
+
+const AdminTradesPage = lazy(() =>
+  import('../../pages/admin/AdminTradesPage')
+);
+
+const AdminWalletsPage = lazy(() =>
+  import('../../pages/admin/AdminWalletsPage')
+);
+
+const AdminWalletDetailsPage = lazy(() =>
+  import('../../pages/admin/AdminWalletDetailsPage')
+);
+
+const AdminAuditLogsPage = lazy(() =>
+  import('../../pages/admin/AdminAuditLogsPage')
 );
 
 
@@ -201,9 +229,42 @@ export default function AppRouter() {
 
               <Route
                 path={ROUTES.ADMIN}
-                element={
-                  <ComingSoonPage title="Administration" />
-                }
+                element={<AdminDashboardPage />}
+              />
+
+              <Route
+                path={ROUTES.ADMIN_USERS}
+                element={<AdminUsersPage />}
+              />
+
+              <Route
+                path={ROUTES.ADMIN_STOCKS}
+                element={<AdminStocksPage />}
+              />
+
+              <Route
+                path={ROUTES.ADMIN_ORDERS}
+                element={<AdminOrdersPage />}
+              />
+
+              <Route
+                path={ROUTES.ADMIN_TRADES}
+                element={<AdminTradesPage />}
+              />
+
+              <Route
+                path={ROUTES.ADMIN_WALLETS}
+                element={<AdminWalletsPage />}
+              />
+
+              <Route
+                path={ROUTES.ADMIN_WALLET_DETAILS}
+                element={<AdminWalletDetailsPage />}
+              />
+
+              <Route
+                path={ROUTES.ADMIN_AUDIT_LOGS}
+                element={<AdminAuditLogsPage />}
               />
 
             </Route>

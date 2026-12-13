@@ -3,15 +3,23 @@ import { useState } from 'react';
 import { Outlet } from 'react-router-dom';
 
 import Sidebar from './Sidebar';
-
 import Header from './Header';
-
 import MarketTicker from './MarketTicker';
-
 import Footer from './Footer';
 
+import { useAppSelector } from '../../hooks/useAppSelector';
+
+import { ROLES } from '../../constants/roles';
+
 export default function AppLayout() {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] =
+    useState(false);
+
+  const user = useAppSelector(
+    (state) => state.auth.user
+  );
+
+  const isTrader = user?.role === ROLES.TRADER;
 
   return (
     <div className="flex h-dvh overflow-hidden bg-background">
@@ -27,7 +35,7 @@ export default function AppLayout() {
           onMenuClick={() => setSidebarOpen(true)}
         />
 
-        <MarketTicker />
+        {isTrader && <MarketTicker />}
 
         <main className="flex-1 overflow-y-auto">
 
