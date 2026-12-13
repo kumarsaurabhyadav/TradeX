@@ -27,28 +27,17 @@ import {
 // NOTIFICATION ICON
 // ==========================================
 
-function getNotificationIcon(type) {
+const NOTIFICATION_ICONS = {
 
-  switch (type) {
+  ORDER_PLACED: ShoppingCart,
 
-    case 'ORDER_PLACED':
-      return ShoppingCart;
+  ORDER_EXECUTED: CheckCircle2,
 
-    case 'ORDER_EXECUTED':
-      return CheckCircle2;
+  ORDER_CANCELLED: Clock,
 
-    case 'ORDER_CANCELLED':
-      return Clock;
+  ORDER_REJECTED: XCircle,
 
-    case 'ORDER_REJECTED':
-      return XCircle;
-
-    default:
-      return Bell;
-
-  }
-
-}
+};
 
 
 // ==========================================
@@ -67,9 +56,9 @@ export default function NotificationItem({
 
 }) {
 
-  const Icon = getNotificationIcon(
-    notification.type
-  );
+  const Icon =
+    NOTIFICATION_ICONS[notification.type] ??
+    Bell;
 
   const appearance = getNotificationAppearance(
     notification.type

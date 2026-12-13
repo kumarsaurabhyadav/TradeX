@@ -15,10 +15,6 @@ import {
 } from '../../features/marketdata/useLiveMarketPrice';
 
 import {
-  useMarketQuote,
-} from '../../features/marketdata/useMarketData';
-
-import {
   getMarketSession,
 } from '../../features/marketdata/marketSessionUtils';
 
@@ -57,9 +53,6 @@ export default function TradingPage() {
   const liveMarket =
     useLiveMarketPrice(activeSymbol);
 
-  const quoteQuery =
-    useMarketQuote(activeSymbol);
-
   const {
     instrument,
     quote,
@@ -67,8 +60,12 @@ export default function TradingPage() {
     price: marketPrice,
     source,
     isFreshTick,
+    isFreshRestQuote,
+    isPriceStale,
     isConnected,
     isLoading,
+    isQuoteFetching,
+    refetchQuote,
     changePercent,
     error,
   } = liveMarket;
@@ -88,16 +85,6 @@ export default function TradingPage() {
     quote?.fetchedAt ?? ''
   );
 
-  const quoteAge = Date.now() - fetchedAt;
-
-  const restQuoteFresh =
-    Boolean(quote) &&
-    quote.stale === false &&
-    !quoteQuery.isError &&
-    Number.isFinite(fetchedAt) &&
-    quoteAge >= 0 &&
-    quoteAge <= 15000;
-
   const validPrice =
     marketPrice != null &&
     Number.isFinite(Number(marketPrice)) &&
@@ -106,11 +93,7 @@ export default function TradingPage() {
   const quoteStale =
     !marketOpen ||
     !validPrice ||
-    (
-      source === 'WEBSOCKET'
-        ? !isFreshTick
-        : !restQuoteFresh
-    );
+    isPriceStale;
 
   const updatedAt =
     source === 'WEBSOCKET'
@@ -121,7 +104,7 @@ export default function TradingPage() {
     isLive
       ? 'Live WebSocket'
       : source === 'REST'
-        ? restQuoteFresh
+        ? isFreshRestQuote
           ? 'REST Quote'
           : 'Cached REST Quote'
         : source === 'WEBSOCKET'
@@ -245,15 +228,15 @@ export default function TradingPage() {
 
               <button
                 type="button"
-                disabled={quoteQuery.isFetching}
-                onClick={() => quoteQuery.refetch()}
+                disabled={isQuoteFetching}
+                onClick={() => refetchQuote()}
                 className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50"
               >
 
                 <RefreshCw
                   size={15}
                   className={
-                    quoteQuery.isFetching
+                    isQuoteFetching
                       ? 'animate-spin'
                       : ''
                   }

@@ -6,8 +6,14 @@ import { websocketService } from '../../services/websocket/websocketService';
 
 import { logout } from './authSlice';
 
+import {
+  resetNotifications,
+} from '../notifications/notificationSlice';
+
 export function clearSession() {
   store.dispatch(logout());
+
+  store.dispatch(resetNotifications());
 
   void queryClient.cancelQueries();
 

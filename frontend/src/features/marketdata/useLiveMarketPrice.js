@@ -28,6 +28,11 @@ import {
   calculatePriceChange,
 } from './marketTickUtils';
 
+import {
+  isFreshRestQuote,
+  isFreshTimestamp,
+} from './marketFreshnessUtils';
+
 const MAX_TICK_AGE_MS = 30_000;
 
 const MAX_FUTURE_OFFSET_MS = 5_000;
@@ -281,9 +286,12 @@ export function useLiveMarketPrice(symbol) {
   const isFreshTick =
     connection.isConnected &&
     websocketPrice !== null &&
-    rawTickAge !== null &&
-    rawTickAge >= -MAX_FUTURE_OFFSET_MS &&
-    rawTickAge <= MAX_TICK_AGE_MS;
+    isFreshTimestamp({
+      timestamp: tickTimestamp,
+      now,
+      maxAgeMs: MAX_TICK_AGE_MS,
+      maxFutureOffsetMs: MAX_FUTURE_OFFSET_MS,
+    });
 
 
   // ========================================
@@ -303,13 +311,15 @@ export function useLiveMarketPrice(symbol) {
       ? now - quoteFetchedAt
       : null;
 
-  const isFreshRestQuote =
-    restPrice !== null &&
-    quote?.stale === false &&
-    !quoteQuery.isError &&
-    quoteAgeMs !== null &&
-    quoteAgeMs >= 0 &&
-    quoteAgeMs <= MAX_REST_QUOTE_AGE_MS;
+  const isFreshRestQuoteValue =
+    isFreshRestQuote({
+      price: restPrice,
+      stale: quote?.stale,
+      hasError: quoteQuery.isError,
+      fetchedAt: quoteFetchedAt,
+      now,
+      maxAgeMs: MAX_REST_QUOTE_AGE_MS,
+    });
 
 
   // ========================================
@@ -328,7 +338,7 @@ export function useLiveMarketPrice(symbol) {
 
     source = 'WEBSOCKET';
 
-  } else if (isFreshRestQuote) {
+  } else if (isFreshRestQuoteValue) {
 
     // Priority 2: Fresh REST quote.
 
@@ -386,7 +396,7 @@ export function useLiveMarketPrice(symbol) {
     source === 'WEBSOCKET'
       ? !isFreshTick
       : source === 'REST'
-        ? !isFreshRestQuote
+        ? !isFreshRestQuoteValue
         : true;
 
 
@@ -438,7 +448,7 @@ export function useLiveMarketPrice(symbol) {
 
     isFreshTick,
 
-    isFreshRestQuote,
+    isFreshRestQuote: isFreshRestQuoteValue,
 
     isPriceStale,
 
@@ -466,6 +476,10 @@ export function useLiveMarketPrice(symbol) {
     isLoading:
       quoteQuery.isLoading ||
       instrumentQuery.isLoading,
+
+    isQuoteFetching: quoteQuery.isFetching,
+
+    refetchQuote: quoteQuery.refetch,
 
     isError:
       quoteQuery.isError ||

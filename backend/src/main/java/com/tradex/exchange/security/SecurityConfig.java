@@ -54,6 +54,13 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(
                         SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // Dedicated admin module
+
+                        .requestMatchers(
+                                "/api/v1/admin",
+                                "/api/v1/admin/**"
+                        )
+                        .hasRole("ADMIN")
                         // Public endpoints
                         .requestMatchers(
                                 HttpMethod.POST,
@@ -168,6 +175,10 @@ public class SecurityConfig {
                         ).hasAnyRole("ADMIN", "TRADER")
                         .requestMatchers(
                                 HttpMethod.POST,
+                                "/api/v1/marketdata/stream/ensure/*"
+                        ).hasAnyRole("ADMIN", "TRADER")
+                        .requestMatchers(
+                                HttpMethod.POST,
                                 "/api/v1/marketdata/stream/**"
                         ).hasRole("ADMIN")
                         .requestMatchers(
@@ -228,10 +239,6 @@ public class SecurityConfig {
                                 HttpMethod.GET,
                                 "/api/v1/paper-portfolio/**"
                         ).hasRole("TRADER")
-                        .requestMatchers(
-                                HttpMethod.POST,
-                                "/api/v1/marketdata/stream/ensure/*"
-                        ).hasAnyRole("ADMIN", "TRADER")
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/paper-notifications",

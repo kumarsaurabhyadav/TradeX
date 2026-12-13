@@ -307,7 +307,10 @@ export function useNotificationHistorySync({
 
   useEffect(() => {
 
-    generationRef.current++;
+    const generation =
+      generationRef.current + 1;
+
+    generationRef.current = generation;
 
     lastSyncAtRef.current = 0;
 
@@ -315,7 +318,8 @@ export function useNotificationHistorySync({
 
     return () => {
 
-      generationRef.current++;
+      generationRef.current =
+        generation + 1;
 
       controllerRef.current?.abort();
 

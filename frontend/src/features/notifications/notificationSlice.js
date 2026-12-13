@@ -421,16 +421,31 @@ export const {
 // SELECTORS
 // ==========================================
 
-export const selectNotifications = state =>
-  state.notifications.notifications;
+export const selectNotifications = state => {
+
+  const currentOwnerId =
+    state.auth.user?.userId ??
+    state.auth.user?.id ??
+    state.auth.user?.email ??
+    null;
+
+  return (
+    state.auth.isAuthenticated &&
+    currentOwnerId != null &&
+    state.notifications.ownerId === currentOwnerId
+  )
+    ? state.notifications.notifications
+    : [];
+
+};
 
 
 export const selectNotificationCount = state =>
-  state.notifications.notifications.length;
+  selectNotifications(state).length;
 
 
 export const selectUnreadNotificationCount = state =>
-  state.notifications.notifications.filter(
+  selectNotifications(state).filter(
     notification => !notification.read
   ).length;
 

@@ -278,6 +278,15 @@ export default function PortfolioPage() {
 
 
         case 'SYMBOL':
+          return String(
+
+            first.symbol ?? ''
+
+          ).localeCompare(
+
+            String(second.symbol ?? '')
+
+          );
 
         default:
 

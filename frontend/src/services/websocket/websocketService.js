@@ -8,7 +8,7 @@ import {
 } from '../../constants/realtimeEvents';
 
 
-class WebSocketService {
+export class WebSocketService {
 
   constructor() {
 

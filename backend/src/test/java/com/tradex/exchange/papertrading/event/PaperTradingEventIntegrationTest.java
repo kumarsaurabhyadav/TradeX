@@ -15,9 +15,11 @@ import static org.mockito.Mockito
     .verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -59,6 +61,9 @@ class PaperTradingEventIntegrationTest {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
 
     @MockitoBean
     private SimpMessagingTemplate messagingTemplate;
@@ -85,6 +90,26 @@ class PaperTradingEventIntegrationTest {
         transactionTemplate =
             new TransactionTemplate(transactionManager);
 
+        jdbcTemplate.update(
+            """
+            INSERT INTO users (
+                id,
+                full_name,
+                email,
+                password_hash,
+                role,
+                status
+            )
+            VALUES (?, ?, ?, ?, 'TRADER', 'ACTIVE')
+            ON CONFLICT (id) DO UPDATE
+            SET email = EXCLUDED.email
+            """,
+            USER_ID,
+            "Paper Event Test",
+            EMAIL,
+            "test-password"
+        );
+
         User user = mock(User.class);
 
         Stock stock = mock(Stock.class);
@@ -100,6 +125,17 @@ class PaperTradingEventIntegrationTest {
 
         when(stockRepository.findById(STOCK_ID))
             .thenReturn(Optional.of(stock));
+    }
+
+
+    @AfterEach
+    void tearDown() {
+
+        jdbcTemplate.update(
+            "DELETE FROM users WHERE id = ?",
+            USER_ID
+        );
+
     }
 
 

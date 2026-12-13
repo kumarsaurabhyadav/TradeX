@@ -12,6 +12,10 @@ import { authApi } from './authApi';
 
 import { setCredentials } from './authSlice';
 
+import {
+  resetNotifications,
+} from '../notifications/notificationSlice';
+
 import { clearSession } from './sessionService';
 
 import { isTokenExpired } from './authSession';
@@ -45,6 +49,8 @@ export function useAuth() {
 
   function handleSuccess(response) {
     queryClient.clear();
+
+    dispatch(resetNotifications());
 
     dispatch(setCredentials(response));
   }
