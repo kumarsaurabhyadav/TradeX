@@ -409,15 +409,16 @@ VITE_API_BASE_URL=https://tradex-api.duckdns.org/api/v1
 VITE_WS_URL=wss://tradex-api.duckdns.org/ws
 ```
 
-The Vercel Project's Root Directory must remain exactly `frontend`. Every
-CLI step runs with `working-directory: frontend`, the project root containing
-`vercel.json`; it does not pass a nested `frontend` path. `vercel build`
-creates `frontend/.vercel/output`, and `vercel deploy --prebuilt --prod`
-uploads that output to the same `VERCEL_PROJECT_ID`, retaining the existing
-Production domain. This follows Vercel's CLI model of running from the
-project root and deploying the generated `.vercel/output` directory.
-The workflow pulls the existing project's Production settings before
-building. Backend API changes must remain compatible
+The Vercel Project's Root Directory must remain exactly `frontend`. Vercel
+CLI commands run from the repository root, not from `frontend`: the CLI reads
+the pulled project link at `.vercel/project.json` and applies the configured
+Root Directory once. Running `deploy --prebuilt` from `frontend` causes the
+CLI to resolve `frontend/frontend`, which was the publication failure. The
+build output is verified at `frontend/.vercel/output/config.json`, then the
+root-context `vercel deploy --prebuilt --prod` uploads it to the same
+`VERCEL_PROJECT_ID`, retaining the existing Production domain. The workflow
+pulls the existing project's Production settings before building. Backend
+API changes must remain compatible
 with the currently deployed frontend; the backend release intentionally
 precedes the frontend release. If frontend deployment fails, the backend
 remains at the new release, so backward-compatible API evolution is

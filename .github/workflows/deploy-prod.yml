@@ -228,15 +228,13 @@ jobs:
         run: npm ci
 
       - name: Verify configured Vercel project root
-        working-directory: frontend
         run: |
-          [[ "$PWD" == "$GITHUB_WORKSPACE/frontend" ]]
-          test -f package.json
-          test -f vercel.json
+          [[ "$PWD" == "$GITHUB_WORKSPACE" ]]
+          test -f frontend/package.json
+          test -f frontend/vercel.json
 
       - name: Pull Vercel production configuration
-        # Run from the configured Vercel Root Directory to avoid frontend/frontend paths.
-        working-directory: frontend
+        # Run from the repository root; Vercel applies Root Directory=frontend itself.
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
@@ -245,8 +243,7 @@ jobs:
         run: npx --yes vercel@69.1.0 pull --yes --environment=production --token="$VERCEL_TOKEN"
 
       - name: Build exact validated frontend commit
-        # `frontend/` is the project root; Vercel writes `.vercel/output` here.
-        working-directory: frontend
+        # Keep the CLI at the repository root so the configured root is resolved once.
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
@@ -254,9 +251,11 @@ jobs:
           VERCEL_TELEMETRY_DISABLED: "1"
         run: npx --yes vercel@69.1.0 build --prod --token="$VERCEL_TOKEN"
 
+      - name: Verify Vercel project metadata
+        run: test -f .vercel/project.json
+
       - name: Verify prebuilt Vercel output path
-        working-directory: frontend
-        run: test -f .vercel/output/config.json
+        run: test -f frontend/.vercel/output/config.json
 
       - name: Reject a superseded frontend before production publication
         env:
@@ -274,7 +273,7 @@ jobs:
           fi
 
       - name: Publish frontend after backend deployment
-        working-directory: frontend
+        # Do not run from `frontend`: Vercel would append Root Directory=frontend again.
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
