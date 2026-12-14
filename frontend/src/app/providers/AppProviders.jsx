@@ -1,3 +1,8 @@
+import {
+  lazy,
+  Suspense,
+} from 'react';
+
 import { Provider } from 'react-redux';
 
 import {
@@ -14,7 +19,9 @@ import { queryClient } from './queryClient';
 
 import AuthSessionManager from '../../features/auth/AuthSessionManager';
 
-import WebSocketManager from './WebSocketManager';
+const WebSocketManager = lazy(
+  () => import('./WebSocketManager')
+);
 
 
 export default function AppProviders({ children }) {
@@ -29,7 +36,9 @@ export default function AppProviders({ children }) {
 
           <AuthSessionManager />
 
-          <WebSocketManager />
+          <Suspense fallback={null}>
+            <WebSocketManager />
+          </Suspense>
 
           {children}
 

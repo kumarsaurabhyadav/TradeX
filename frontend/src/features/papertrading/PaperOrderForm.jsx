@@ -13,6 +13,7 @@ import Card from '../../components/ui/Card';
 
 import {
   getApiErrorMessage,
+  getApiErrorOutcome,
 } from '../../services/api/apiError';
 
 import {
@@ -225,10 +226,17 @@ export default function PaperOrderForm({
 
       const status = error.response?.status;
 
+      const backendOutcome =
+        getApiErrorOutcome(error);
+
       const uncertainResult =
-        !status ||
-        status >= 500 ||
-        status === 408;
+        backendOutcome === 'UNCERTAIN'
+          ? true
+          : backendOutcome === 'CONFIRMED'
+            ? false
+            : !status ||
+              status >= 500 ||
+              status === 408;
 
       if (!uncertainResult) {
 

@@ -357,6 +357,7 @@ export default function TradingPage() {
           <ChartPanel
             key={symbol}
             selectedSymbol={symbol}
+            liveMarket={liveMarket}
           />
 
         </div>

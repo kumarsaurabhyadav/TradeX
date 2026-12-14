@@ -50,6 +50,8 @@ export default function CandlestickChart({
   liveCandle = null,
   height = 420,
   showTime = true,
+  resetViewSignal = 0,
+  isHistoricalLoading = false,
 }) {
   const containerRef = useRef(null);
 
@@ -64,6 +66,8 @@ export default function CandlestickChart({
   const lastRenderedTimeRef = useRef(null);
 
   const initializedRef = useRef(false);
+
+  const wasHistoricalLoadingRef = useRef(false);
 
   // ==========================================
   // 1. Initialize chart
@@ -342,7 +346,35 @@ export default function CandlestickChart({
       return;
     }
 
-    if (!initializedRef.current) {
+    const wasHistoricalLoading =
+      wasHistoricalLoadingRef.current;
+
+    wasHistoricalLoadingRef.current =
+      isHistoricalLoading;
+
+    if (
+      isHistoricalLoading &&
+      mergedCandles.length === 1
+    ) {
+
+      timeScale.setVisibleLogicalRange({
+        from: -10,
+        to: 10,
+      });
+
+      initializedRef.current = true;
+
+    } else if (
+      wasHistoricalLoading &&
+      !isHistoricalLoading &&
+      mergedCandles.length > 1
+    ) {
+
+      timeScale.fitContent();
+
+      timeScale.scrollToRealTime();
+
+    } else if (!initializedRef.current) {
       timeScale.fitContent();
 
       initializedRef.current = true;
@@ -353,7 +385,12 @@ export default function CandlestickChart({
         timeScale.scrollToRealTime();
       }
     }
-  }, [candles, height, showTime]);
+  }, [
+    candles,
+    height,
+    isHistoricalLoading,
+    showTime,
+  ]);
 
   // ==========================================
   // 3. Incremental real-time candle updates
@@ -415,15 +452,51 @@ export default function CandlestickChart({
 
   }, [liveCandle, candles, height, showTime]);
 
+
   // ==========================================
-  // 4. Render chart container
+  // 4. Reset visible chart range
+  // ==========================================
+
+  useEffect(() => {
+
+    if (resetViewSignal === 0) {
+      return;
+    }
+
+    const chart = chartRef.current;
+
+    if (!chart) {
+      return;
+    }
+
+    chart.timeScale().fitContent();
+
+    chart.timeScale().scrollToRealTime();
+
+  }, [resetViewSignal]);
+
+  // ==========================================
+  // 5. Render chart container
   // ==========================================
 
   return (
-    <div
-      ref={containerRef}
-      className="w-full min-w-0 overflow-hidden"
-      style={{ height }}
-    />
+    <div className="relative">
+
+      <div
+        ref={containerRef}
+        className="w-full min-w-0 overflow-hidden"
+        style={{ height }}
+      />
+
+      {isHistoricalLoading && (
+        <div
+          role="status"
+          className="pointer-events-none absolute inset-x-0 top-3 mx-auto w-fit rounded-md bg-background/90 px-3 py-1.5 text-xs text-text-secondary shadow"
+        >
+          Loading historical candles...
+        </div>
+      )}
+
+    </div>
   );
 }

@@ -2,8 +2,10 @@ import { useState, useEffect } from 'react';
 
 import {
   ChartCandlestick,
+  Plus,
   Search,
   RefreshCw,
+  Settings2,
 } from 'lucide-react';
 
 import { useAdminStocks } from '../../features/admin/useAdminData';
@@ -14,7 +16,14 @@ import AdminDataTable from '../../features/admin/components/AdminDataTable';
 
 import AdminStatusBadge from '../../features/admin/components/AdminStatusBadge';
 
-const COLUMNS = [
+import AdminStockRegisterDialog
+  from '../../features/admin/components/AdminStockRegisterDialog';
+
+import AdminStockStatusDialog
+  from '../../features/admin/components/AdminStockStatusDialog';
+
+function createColumns(onManage) {
+  return [
   {
     key: 'stockId',
     label: 'ID',
@@ -65,7 +74,30 @@ const COLUMNS = [
     render: (stock) =>
       formatAdminDateTime(stock.instrumentSyncedAt),
   },
+  {
+    key: 'actions',
+    label: 'Actions',
+    render: (stock) => (
+      stock.status === 'DELISTED'
+        ? (
+          <span className="text-xs text-text-muted">
+            Protected
+          </span>
+        )
+        : (
+          <button
+            type="button"
+            onClick={() => onManage(stock)}
+            className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs hover:bg-background"
+          >
+            <Settings2 size={14} />
+            Manage
+          </button>
+        )
+    ),
+  },
 ];
+}
 
 export default function AdminStocksPage() {
   const [search, setSearch] = useState('');
@@ -78,6 +110,12 @@ export default function AdminStocksPage() {
   const [source, setSource] = useState('');
 
   const [page, setPage] = useState(0);
+
+  const [registerOpen, setRegisterOpen] =
+    useState(false);
+
+  const [selectedStock, setSelectedStock] =
+    useState(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -131,7 +169,15 @@ export default function AdminStocksPage() {
           />
 
           Refresh
+        </button>
 
+        <button
+          type="button"
+          onClick={() => setRegisterOpen(true)}
+          className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-black"
+        >
+          <Plus size={16} />
+          Register Instrument
         </button>
 
       </div>
@@ -189,7 +235,7 @@ export default function AdminStocksPage() {
       </div>
 
       <AdminDataTable
-        columns={COLUMNS}
+        columns={createColumns(setSelectedStock)}
         rows={query.data?.content ?? []}
         rowKey="stockId"
         page={page}
@@ -202,6 +248,19 @@ export default function AdminStocksPage() {
         onRetry={() => query.refetch()}
         emptyMessage="No matching instruments found"
       />
+
+      {registerOpen && (
+        <AdminStockRegisterDialog
+          onClose={() => setRegisterOpen(false)}
+        />
+      )}
+
+      {selectedStock && (
+        <AdminStockStatusDialog
+          stock={selectedStock}
+          onClose={() => setSelectedStock(null)}
+        />
+      )}
 
     </div>
   );

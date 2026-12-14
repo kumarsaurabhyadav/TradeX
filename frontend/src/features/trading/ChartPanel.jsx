@@ -10,6 +10,7 @@ import {
   RefreshCw,
   AlertCircle,
   Clock,
+  Maximize2,
 } from 'lucide-react';
 
 import CandlestickChart from './CandlestickChart';
@@ -24,6 +25,7 @@ import {
 import {
   getHistoricalDateRange,
   normalizeHistoricalCandles,
+  formatTickAge,
 } from './chartUtils';
 
 import {
@@ -31,6 +33,10 @@ import {
 } from '../marketdata/useMarketData';
 
 import { useLiveCandles } from './useLiveCandles';
+
+import {
+  useLiveMarketPrice,
+} from '../marketdata/useLiveMarketPrice';
 
 import {
   isMarketOpen,
@@ -132,8 +138,51 @@ function formatFetchTime(timestamp) {
 // Chart Panel
 // ==========================================
 
+function ChartPanelWithLiveMarket({
+  selectedSymbol,
+}) {
+
+  const liveMarket =
+    useLiveMarketPrice(
+      selectedSymbol ?? DEFAULT_CHART_SYMBOL
+    );
+
+  return (
+    <ChartPanelContent
+      selectedSymbol={selectedSymbol}
+      liveMarket={liveMarket}
+    />
+  );
+
+}
+
+
 export default function ChartPanel({
   selectedSymbol,
+  liveMarket,
+}) {
+
+  if (liveMarket) {
+    return (
+      <ChartPanelContent
+        selectedSymbol={selectedSymbol}
+        liveMarket={liveMarket}
+      />
+    );
+  }
+
+  return (
+    <ChartPanelWithLiveMarket
+      selectedSymbol={selectedSymbol}
+    />
+  );
+
+}
+
+
+function ChartPanelContent({
+  selectedSymbol,
+  liveMarket,
 }) {
 
   // ========================================
@@ -169,6 +218,9 @@ export default function ChartPanel({
   // ========================================
 
   const [cooldownRemaining, setCooldownRemaining] =
+    useState(0);
+
+  const [resetViewSignal, setResetViewSignal] =
     useState(0);
 
   const refreshBlockedUntilRef = useRef(0);
@@ -350,6 +402,12 @@ export default function ChartPanel({
 
     price,
 
+    source,
+
+    tickAgeMs,
+
+    isPriceStale,
+
   } = useLiveCandles({
 
     symbol,
@@ -357,6 +415,8 @@ export default function ChartPanel({
     intervalSeconds: selectedTimeframe.seconds,
 
     historicalCandles: candles,
+
+    liveMarket,
 
   });
 
@@ -890,7 +950,11 @@ export default function ChartPanel({
 
             />
 
-            {isLive ? 'LIVE' : 'HISTORICAL'}
+            {isLive
+              ? `LIVE · ${formatTickAge(tickAgeMs) ?? 'NOW'}`
+              : source === 'REST' && !isPriceStale
+                ? 'REST FALLBACK'
+                : 'HISTORICAL'}
 
           </div>
 
@@ -955,6 +1019,27 @@ export default function ChartPanel({
             ))}
 
           </select>
+
+
+          {/* Reset chart view */}
+
+          <button
+            type="button"
+            onClick={() =>
+              setResetViewSignal(
+                (current) => current + 1
+              )
+            }
+            title="Reset chart view"
+            aria-label="Reset chart view"
+            className="inline-flex items-center gap-2 rounded-lg border border-border p-2 text-xs hover:bg-surface-hover"
+          >
+
+            <Maximize2 size={16} />
+
+            Reset view
+
+          </button>
 
 
           {/* Refresh button */}
@@ -1202,6 +1287,10 @@ export default function ChartPanel({
 
           showTime={timeframe !== '1D'}
 
+          resetViewSignal={resetViewSignal}
+
+          isHistoricalLoading={isPending}
+
         />
 
       )}
@@ -1271,9 +1360,13 @@ export default function ChartPanel({
 
           {isLive
 
-            ? 'Live market data · IST'
+            ? `Live WebSocket · ${formatTickAge(tickAgeMs) ?? 'NOW'} · IST`
 
-            : 'Historical market data · IST'}
+            : source === 'REST' && !isPriceStale
+
+              ? 'REST quote fallback · IST'
+
+              : 'Historical market data · IST'}
 
         </span>
 

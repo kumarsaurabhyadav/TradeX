@@ -17,6 +17,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
+
+import com.tradex.exchange.papertrading.exception
+    .PaperQuoteUnavailableException;
 import org.springframework.dao.OptimisticLockingFailureException;
 
 @RestControllerAdvice
@@ -63,13 +66,23 @@ public class GlobalExceptionHandler {
 
         HttpStatus status = HttpStatus.resolve(statusCode);
 
+        Map<String, String> details =
+            exception instanceof PaperQuoteUnavailableException
+                ? Map.of(
+                    "code",
+                    PaperQuoteUnavailableException.CODE,
+                    "outcome",
+                    PaperQuoteUnavailableException.OUTCOME
+                )
+                : Map.of();
+
         ApiError response = new ApiError(
             Instant.now(),
             statusCode,
             status != null ? status.getReasonPhrase() : "Error",
             exception.getReason(),
             request.getRequestURI(),
-            Map.of()
+            details
         );
 
         return ResponseEntity

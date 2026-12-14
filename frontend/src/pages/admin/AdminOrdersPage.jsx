@@ -1,4 +1,9 @@
-import { ClipboardList } from 'lucide-react';
+import { useState } from 'react';
+
+import {
+  ClipboardList,
+  XCircle,
+} from 'lucide-react';
 
 import {
   useAdminOrders,
@@ -13,6 +18,9 @@ import {
 import AdminRecordsPage from '../../features/admin/components/AdminRecordsPage';
 
 import AdminStatusBadge from '../../features/admin/components/AdminStatusBadge';
+
+import AdminOrderCancelDialog
+  from '../../features/admin/components/AdminOrderCancelDialog';
 
 const FILTERS = [
   {
@@ -50,7 +58,8 @@ const FILTERS = [
   },
 ];
 
-const COLUMNS = [
+function createColumns(onCancel) {
+  return [
   {
     key: 'orderId',
     label: 'Order ID',
@@ -154,18 +163,56 @@ const COLUMNS = [
     render: (order) =>
       formatAdminDateTime(order.createdAt),
   },
+  {
+    key: 'actions',
+    label: 'Actions',
+    render: (order) => (
+      order.status === 'OPEN' &&
+      order.orderType === 'LIMIT'
+        ? (
+          <button
+            type="button"
+            onClick={() => onCancel(order)}
+            className="flex items-center gap-2 rounded-lg border border-red-500/30 px-3 py-2 text-xs text-red-400 hover:bg-red-500/10"
+          >
+            <XCircle size={14} />
+            Cancel
+          </button>
+        )
+        : (
+          <span className="text-xs text-text-muted">
+            Not eligible
+          </span>
+        )
+    ),
+  },
 ];
+}
 
 export default function AdminOrdersPage() {
+  const [selectedOrder, setSelectedOrder] =
+    useState(null);
+
   return (
-    <AdminRecordsPage
-      title="Order Management"
-      description="Monitor paper trading orders across all registered traders."
-      icon={ClipboardList}
-      useRecords={useAdminOrders}
-      columns={COLUMNS}
-      rowKey="orderId"
-      filters={FILTERS}
-    />
+    <>
+      <AdminRecordsPage
+        title="Order Management"
+        description="Monitor paper trading orders across all registered traders."
+        icon={ClipboardList}
+        useRecords={useAdminOrders}
+        columns={createColumns(setSelectedOrder)}
+        rowKey="orderId"
+        filters={FILTERS}
+      />
+
+      {selectedOrder && (
+        <AdminOrderCancelDialog
+          order={selectedOrder}
+          onClose={() =>
+            setSelectedOrder(null)
+          }
+        />
+      )}
+    </>
   );
 }

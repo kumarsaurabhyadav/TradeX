@@ -15,10 +15,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.tradex.exchange.admin.dto.AdminStockResponse;
+import com.tradex.exchange.admin.dto.RegisterStockRequest;
+import com.tradex.exchange.admin.dto.UpdateStockStatusRequest;
 import com.tradex.exchange.stock.model.InstrumentSource;
 import com.tradex.exchange.stock.model.Stock;
 import com.tradex.exchange.stock.model.StockStatus;
 import com.tradex.exchange.stock.repository.StockRepository;
+import com.tradex.exchange.stock.service.MarketInstrumentRegistrationService;
 
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +32,13 @@ import lombok.RequiredArgsConstructor;
 public class AdminStockService {
 
     private final StockRepository stockRepository;
+
+    private final MarketInstrumentRegistrationService
+        registrationService;
+
+    private final AdminIdentityService identityService;
+
+    private final AdminAuditService auditService;
 
 
     // ==========================================
@@ -202,6 +212,156 @@ public class AdminStockService {
 
 
     // ==========================================
+    // REGISTER MARKET INSTRUMENT
+    // ==========================================
+
+    @Transactional
+    public AdminStockResponse registerInstrument(
+
+        String adminEmail,
+
+        RegisterStockRequest request
+
+    ) {
+
+        var admin =
+            identityService.requireActiveAdmin(adminEmail);
+
+        if (
+            request == null ||
+            request.symbol() == null ||
+            request.reason() == null
+        ) {
+
+            throw badRequest(
+                "Stock symbol and reason are required"
+            );
+        }
+
+        String reason = request.reason().trim();
+
+        validateReason(reason);
+
+        Stock stock =
+            registrationService.registerNew(
+                request.symbol()
+            );
+
+        auditService.recordAction(
+
+            admin.getId(),
+
+            "STOCK_REGISTERED",
+
+            "STOCK",
+
+            stock.getId(),
+
+            null,
+
+            stock.getStatus().name(),
+
+            reason
+        );
+
+        return AdminStockResponse.from(stock);
+
+    }
+
+
+    // ==========================================
+    // UPDATE STOCK STATUS
+    // ==========================================
+
+    @Transactional
+    public AdminStockResponse updateStatus(
+
+        String adminEmail,
+
+        Long stockId,
+
+        UpdateStockStatusRequest request
+
+    ) {
+
+        var admin =
+            identityService.requireActiveAdmin(adminEmail);
+
+        if (stockId == null || stockId <= 0) {
+
+            throw badRequest("Invalid stock ID");
+
+        }
+
+        if (
+            request == null ||
+            request.status() == null ||
+            request.reason() == null
+        ) {
+
+            throw badRequest(
+                "Stock status and reason are required"
+            );
+        }
+
+        String reason = request.reason().trim();
+
+        validateReason(reason);
+
+        Stock stock = stockRepository
+            .findByIdForUpdate(stockId)
+            .orElseThrow(() ->
+                new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Stock not found"
+                )
+            );
+
+        StockStatus previousStatus =
+            stock.getStatus();
+
+        StockStatus newStatus =
+            request.status();
+
+        if (previousStatus == newStatus) {
+
+            return AdminStockResponse.from(stock);
+
+        }
+
+        validateTransition(
+            previousStatus,
+            newStatus
+        );
+
+        stock.setStatus(newStatus);
+
+        Stock updated =
+            stockRepository.saveAndFlush(stock);
+
+        auditService.recordAction(
+
+            admin.getId(),
+
+            "STOCK_STATUS_UPDATED",
+
+            "STOCK",
+
+            updated.getId(),
+
+            previousStatus.name(),
+
+            newStatus.name(),
+
+            reason
+        );
+
+        return AdminStockResponse.from(updated);
+
+    }
+
+
+    // ==========================================
     // ESCAPE SEARCH WILDCARDS
     // ==========================================
 
@@ -214,6 +374,56 @@ public class AdminStockService {
             .replace("%", "\\%")
 
             .replace("_", "\\_");
+
+    }
+
+
+    private void validateTransition(
+
+        StockStatus previous,
+
+        StockStatus next
+
+    ) {
+
+        boolean valid =
+            previous != StockStatus.DELISTED &&
+            next != previous;
+
+        if (!valid) {
+
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Invalid stock status transition"
+            );
+        }
+
+    }
+
+
+    private void validateReason(String reason) {
+
+        if (
+            reason.length() < 5 ||
+            reason.length() > 500
+        ) {
+
+            throw badRequest(
+                "Invalid administrative reason"
+            );
+        }
+
+    }
+
+
+    private ResponseStatusException badRequest(
+        String message
+    ) {
+
+        return new ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            message
+        );
 
     }
 

@@ -17,6 +17,7 @@ import com.tradex.exchange.stock.model.Stock;
 import com.tradex.exchange.stock.repository.StockRepository;
 
 import com.tradex.exchange.user.model.User;
+import com.tradex.exchange.user.model.UserStatus;
 import com.tradex.exchange.user.repository.UserRepository;
 
 import com.tradex.exchange.order.dto.OrderResponse;
@@ -160,12 +161,10 @@ public class ExchangeEventListener {
 
                 userRepository
                     .findById(order.getUserId())
+                    .filter(this::isActiveTrader)
                     .ifPresent(user ->
-
                         realtimePublisher.publishOrderUpdate(
-
                             user.getEmail(),
-
                             OrderResponse.from(order)
                         )
                     );
@@ -192,6 +191,11 @@ public class ExchangeEventListener {
                 continue;
             }
 
+            if (!isActiveTrader(user)) {
+
+                continue;
+            }
+
             realtimePublisher.publishWalletUpdate(
 
                 user.getEmail(),
@@ -206,5 +210,12 @@ public class ExchangeEventListener {
                 portfolioService.getPortfolio(userId)
             );
         }
+    }
+
+
+    private boolean isActiveTrader(User user) {
+
+        return user.getStatus() == UserStatus.ACTIVE;
+
     }
 }

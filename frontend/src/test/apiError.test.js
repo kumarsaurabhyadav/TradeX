@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   getApiErrorMessage,
+  getApiErrorOutcome,
 } from '../services/api/apiError';
 
 
@@ -34,6 +35,23 @@ describe('API failure handling', () => {
     ).toBe(
       'Unable to connect to TradeX server.'
     );
+
+  });
+
+
+  it('distinguishes confirmed quote failures', () => {
+
+    expect(
+      getApiErrorOutcome({
+        response: {
+          data: {
+            details: {
+              outcome: 'CONFIRMED',
+            },
+          },
+        },
+      })
+    ).toBe('CONFIRMED');
 
   });
 

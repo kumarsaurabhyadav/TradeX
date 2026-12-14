@@ -1,20 +1,25 @@
 package com.tradex.exchange.admin.controller;
 
 import org.springframework.data.domain.Page;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.tradex.exchange.admin.dto.AdminPaperOrderResponse;
 import com.tradex.exchange.admin.dto.AdminPaperTradeResponse;
+import com.tradex.exchange.admin.dto.CancelPaperOrderRequest;
 import com.tradex.exchange.admin.service.AdminTradingService;
 import com.tradex.exchange.papertrading.model.PaperOrderSide;
 import com.tradex.exchange.papertrading.model.PaperOrderStatus;
 import com.tradex.exchange.papertrading.model.PaperOrderType;
 
 import lombok.RequiredArgsConstructor;
+import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/v1/admin")
@@ -81,6 +86,31 @@ public class AdminTradingController {
     ) {
 
         return tradingService.getOrderById(orderId);
+
+    }
+
+
+    // ==========================================
+    // ADMINISTRATIVE ORDER CANCELLATION
+    // ==========================================
+
+    @PostMapping("/orders/{orderId}/cancel")
+    public AdminPaperOrderResponse cancelOrder(
+
+        @PathVariable Long orderId,
+
+        @Valid @RequestBody
+        CancelPaperOrderRequest request,
+
+        Authentication authentication
+
+    ) {
+
+        return tradingService.cancelOrder(
+            authentication.getName(),
+            orderId,
+            request
+        );
 
     }
 

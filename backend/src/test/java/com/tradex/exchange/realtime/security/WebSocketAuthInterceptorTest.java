@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.simp.stomp
@@ -17,6 +18,8 @@ import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetails;
 
 import com.tradex.exchange.security.CustomUserDetailsService;
 import com.tradex.exchange.security.JwtService;
@@ -27,13 +30,15 @@ class WebSocketAuthInterceptorTest {
 
     private MessageChannel channel;
 
+    private CustomUserDetailsService userDetailsService;
+
     @BeforeEach
     void setUp() {
 
         JwtService jwtService =
             mock(JwtService.class);
 
-        CustomUserDetailsService userDetailsService =
+        userDetailsService =
             mock(CustomUserDetailsService.class);
 
         channel = mock(MessageChannel.class);
@@ -42,6 +47,16 @@ class WebSocketAuthInterceptorTest {
             jwtService,
             userDetailsService
         );
+
+        UserDetails activeUser = User
+            .withUsername("test@example.com")
+            .password("password")
+            .roles("TRADER")
+            .build();
+
+        when(userDetailsService.loadUserByUsername(
+            "test@example.com"
+        )).thenReturn(activeUser);
     }
 
     @Test
@@ -182,6 +197,37 @@ class WebSocketAuthInterceptorTest {
         assertDoesNotThrow(() ->
             interceptor.preSend(message, channel)
         );
+    }
+
+
+    @Test
+    void shouldRejectSuspendedTraderPrivateSubscription() {
+
+        UserDetails suspendedUser = User
+            .withUsername("test@example.com")
+            .password("password")
+            .roles("TRADER")
+            .disabled(true)
+            .build();
+
+        when(userDetailsService.loadUserByUsername(
+            "test@example.com"
+        )).thenReturn(suspendedUser);
+
+        Message<?> message = createMessage(
+
+            StompCommand.SUBSCRIBE,
+
+            "/user/queue/wallet",
+
+            "ROLE_TRADER"
+        );
+
+        assertThrows(
+            AccessDeniedException.class,
+            () -> interceptor.preSend(message, channel)
+        );
+
     }
 
     @Test

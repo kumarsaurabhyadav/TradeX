@@ -15,12 +15,14 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.tradex.exchange.admin.dto.AdminPaperOrderResponse;
 import com.tradex.exchange.admin.dto.AdminPaperTradeResponse;
+import com.tradex.exchange.admin.dto.CancelPaperOrderRequest;
 import com.tradex.exchange.admin.repository.AdminTradingRepository;
 import com.tradex.exchange.papertrading.model.PaperOrder;
 import com.tradex.exchange.papertrading.model.PaperOrderSide;
 import com.tradex.exchange.papertrading.model.PaperOrderStatus;
 import com.tradex.exchange.papertrading.model.PaperOrderType;
 import com.tradex.exchange.papertrading.model.PaperTrade;
+import com.tradex.exchange.papertrading.service.PaperOrderCancellationService;
 import com.tradex.exchange.stock.repository.StockRepository;
 import com.tradex.exchange.user.repository.UserRepository;
 
@@ -36,6 +38,13 @@ public class AdminTradingService {
     private final UserRepository userRepository;
 
     private final StockRepository stockRepository;
+
+    private final AdminIdentityService identityService;
+
+    private final AdminAuditService auditService;
+
+    private final PaperOrderCancellationService
+        cancellationService;
 
 
     // ==========================================
@@ -136,6 +145,97 @@ public class AdminTradingService {
             loadStockSymbols(
                 Set.of(order.getStockId())
             ).get(order.getStockId())
+
+        );
+
+    }
+
+
+    // ==========================================
+    // ADMINISTRATIVE ORDER CANCELLATION
+    // ==========================================
+
+    @Transactional
+    public AdminPaperOrderResponse cancelOrder(
+
+        String adminEmail,
+
+        Long orderId,
+
+        CancelPaperOrderRequest request
+
+    ) {
+
+        var admin =
+            identityService.requireActiveAdmin(adminEmail);
+
+        validateRequiredId(orderId, "Order");
+
+        if (
+            request == null ||
+            request.reason() == null
+        ) {
+
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Cancellation reason is required"
+            );
+        }
+
+        String reason = request.reason().trim();
+
+        if (
+            reason.length() < 5 ||
+            reason.length() > 500
+        ) {
+
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Invalid cancellation reason"
+            );
+        }
+
+        var result =
+            cancellationService.cancelOrderByAdmin(orderId);
+
+        if (result.changed()) {
+
+            auditService.recordAction(
+
+                admin.getId(),
+
+                "PAPER_ORDER_CANCELLED",
+
+                "PAPER_ORDER",
+
+                orderId,
+
+                "OPEN",
+
+                "CANCELLED",
+
+                reason
+            );
+
+        }
+
+        return AdminPaperOrderResponse.from(
+
+            tradingRepository.findOrderById(orderId)
+                .orElseThrow(() ->
+                    new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Paper order not found"
+                    )
+                ),
+
+            loadUserEmails(
+                Set.of(result.response().userId())
+            ).get(result.response().userId()),
+
+            loadStockSymbols(
+                Set.of(result.response().stockId())
+            ).get(result.response().stockId())
 
         );
 

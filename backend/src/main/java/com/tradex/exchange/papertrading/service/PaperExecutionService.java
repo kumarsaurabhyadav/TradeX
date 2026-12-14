@@ -42,6 +42,8 @@ public class PaperExecutionService {
 
     private final PaperTradingEventPublisher paperTradingEventPublisher;
 
+    private final PaperAccountAccessService accountAccessService;
+
 
     // ==========================================
     // EXECUTE PAPER ORDER
@@ -95,6 +97,10 @@ public class PaperExecutionService {
 
 
         validateExecutionState(order);
+
+        accountAccessService.requireActiveTraderForUpdate(
+            order.getUserId()
+        );
 
 
         // ==========================================

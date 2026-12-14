@@ -135,6 +135,54 @@ public class BatchMarketQuoteService {
     }
 
 
+    public BatchQuoteResponse refreshQuotes(
+        List<String> symbols
+    ) {
+
+        validateSymbols(symbols);
+
+        log.info(
+            "Refreshing market quote cache: requested={}",
+            symbols.size()
+        );
+
+        for (String symbol : symbols) {
+
+            String normalized =
+                symbol.trim()
+                    .toUpperCase(Locale.ROOT);
+
+            if (!normalized.endsWith("-EQ")) {
+                normalized += "-EQ";
+            }
+
+            try {
+
+                InstrumentMaster instrument =
+                    instrumentService.resolve(normalized);
+
+                marketQuoteCache.invalidate(
+                    instrument.exchange(),
+                    instrument.token()
+                );
+
+            } catch (ResponseStatusException exception) {
+
+                if (
+                    exception.getStatusCode().value() != 404
+                ) {
+                    throw exception;
+                }
+
+            }
+
+        }
+
+        return getQuotes(symbols);
+
+    }
+
+
     // ==========================================
     // SHARED QUOTE CACHE
     // ==========================================
@@ -172,11 +220,23 @@ public class BatchMarketQuoteService {
                         cachedQuote
                     );
 
+                    log.debug(
+                        "Market quote cache hit: symbol={}, token={}",
+                        instrument.symbol(),
+                        instrument.token()
+                    );
+
                 } else {
 
                     missingInstruments.put(
                         entry.getKey(),
                         instrument
+                    );
+
+                    log.debug(
+                        "Market quote cache miss: symbol={}, token={}",
+                        instrument.symbol(),
+                        instrument.token()
                     );
                 }
             }

@@ -43,6 +43,8 @@ public class PaperOrderPlacementService {
 
     private final PaperTradingEventPublisher paperTradingEventPublisher;
 
+    private final PaperAccountAccessService accountAccessService;
+
 
     // ==========================================
     // PLACE PAPER ORDER
@@ -63,6 +65,7 @@ public class PaperOrderPlacementService {
 
         validationService.validateRequest(request);
 
+        accountAccessService.requireActiveTraderForUpdate(userId);
 
         // Serialize new order creation for this user.
 

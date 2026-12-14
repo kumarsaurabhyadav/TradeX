@@ -1,4 +1,8 @@
-import { useState } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { ShieldAlert, X } from 'lucide-react';
 
@@ -14,12 +18,43 @@ export default function AdminUserStatusDialog({
 
   const [reason, setReason] = useState('');
 
+  const dialogRef = useRef(null);
+
   const mutation = useAdminUserStatusMutation();
 
   const valid =
     status !== user.status &&
     reason.trim().length >= 5 &&
     reason.trim().length <= 500;
+
+
+  useEffect(() => {
+
+    dialogRef.current?.focus();
+
+    function handleKeyDown(event) {
+
+      if (
+        event.key === 'Escape' &&
+        !mutation.isPending
+      ) {
+        onClose();
+      }
+
+    }
+
+    document.addEventListener(
+      'keydown',
+      handleKeyDown
+    );
+
+    return () =>
+      document.removeEventListener(
+        'keydown',
+        handleKeyDown
+      );
+
+  }, [mutation.isPending, onClose]);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -45,6 +80,8 @@ export default function AdminUserStatusDialog({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
 
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="admin-status-title"

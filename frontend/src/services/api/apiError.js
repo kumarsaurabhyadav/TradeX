@@ -6,12 +6,14 @@ export function getApiErrorMessage(error) {
       return error.response.data.message;
     }
 
+
     if (
       error.code === 'ECONNABORTED' ||
       error.code === 'ETIMEDOUT'
     ) {
       return 'Request timed out. Please try again.';
     }
+
 
     if (!error.response) {
       return 'Unable to connect to TradeX server.';
@@ -25,4 +27,21 @@ export function getApiErrorMessage(error) {
   }
 
   return 'Something went wrong.';
+}
+
+
+export function getApiErrorOutcome(error) {
+
+  const outcome =
+    error?.response?.data?.details?.outcome;
+
+  if (
+    outcome === 'CONFIRMED' ||
+    outcome === 'UNCERTAIN'
+  ) {
+    return outcome;
+  }
+
+  return null;
+
 }

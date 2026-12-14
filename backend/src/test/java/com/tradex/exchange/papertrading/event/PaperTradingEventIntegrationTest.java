@@ -30,6 +30,7 @@ import com.tradex.exchange.papertrading.service.PaperTradingEventPublisher;
 import com.tradex.exchange.stock.model.Stock;
 import com.tradex.exchange.stock.repository.StockRepository;
 import com.tradex.exchange.user.model.User;
+import com.tradex.exchange.user.model.UserStatus;
 import com.tradex.exchange.user.repository.UserRepository;
 
 
@@ -116,6 +117,9 @@ class PaperTradingEventIntegrationTest {
 
         when(user.getEmail())
             .thenReturn(EMAIL);
+
+        when(user.getStatus())
+            .thenReturn(UserStatus.ACTIVE);
 
         when(stock.getSymbol())
             .thenReturn("INFY");

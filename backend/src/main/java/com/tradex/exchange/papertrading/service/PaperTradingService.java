@@ -34,6 +34,8 @@ public class PaperTradingService {
 
     private final PaperOrderPlacementService placementService;
 
+    private final PaperAccountAccessService accountAccessService;
+
 
     public PaperOrderResponse placeOrder(
 
@@ -45,6 +47,7 @@ public class PaperTradingService {
 
         validationService.validateRequest(request);
 
+        accountAccessService.requireActiveTrader(userId);
 
         String symbol = validationService.normalizeSymbol(
             request.symbol()

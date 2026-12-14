@@ -31,6 +31,8 @@ public class PaperOrderCancellationService {
 
     private final PaperTradingEventPublisher paperTradingEventPublisher;
 
+    private final PaperAccountAccessService accountAccessService;
+
 
     // ==========================================
     // CANCEL PAPER ORDER
@@ -68,17 +70,51 @@ public class PaperOrderCancellationService {
             );
 
 
-        // ==========================================
-        // LOAD STOCK INSTRUMENT
-        // ==========================================
+        return cancelLoadedOrder(order).response();
+
+    }
+
+
+    // ==========================================
+    // ADMINISTRATIVE CANCELLATION
+    // ==========================================
+
+    @Transactional
+    public PaperOrderCancellationResult cancelOrderByAdmin(
+
+        Long orderId
+
+    ) {
+
+        PaperOrder order = orderRepository
+            .findByIdForUpdate(orderId)
+            .orElseThrow(() ->
+                new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Paper order not found"
+                )
+            );
+
+        return cancelLoadedOrder(order);
+
+    }
+
+
+    private PaperOrderCancellationResult cancelLoadedOrder(
+
+        PaperOrder order
+
+    ) {
+
+        accountAccessService.lockUserForUpdate(
+            order.getUserId()
+        );
 
         Stock stock = stockRepository
             .findById(order.getStockId())
             .orElseThrow(() ->
                 new ResponseStatusException(
-
                     HttpStatus.NOT_FOUND,
-
                     "Stock instrument not found"
                 )
             );
@@ -93,11 +129,14 @@ public class PaperOrderCancellationService {
             // Already cancelled orders must not publish
             // duplicate cancellation events.
 
-            return PaperOrderResponse.from(
+            return new PaperOrderCancellationResult(
 
-                order,
+                PaperOrderResponse.from(
+                    order,
+                    stock.getSymbol()
+                ),
 
-                stock.getSymbol()
+                false
             );
         }
 
@@ -122,7 +161,9 @@ public class PaperOrderCancellationService {
         // LOCK USER WALLET
         // ==========================================
 
-        walletSettlementService.lockWallet(userId);
+        walletSettlementService.lockWallet(
+            order.getUserId()
+        );
 
 
         // ==========================================
@@ -133,9 +174,9 @@ public class PaperOrderCancellationService {
 
             walletSettlementService.releaseBuyFunds(
 
-                userId,
+                order.getUserId(),
 
-                orderId,
+                order.getId(),
 
                 order.getReservedAmount()
             );
@@ -144,7 +185,7 @@ public class PaperOrderCancellationService {
 
             portfolioSettlementService.releaseSellShares(
 
-                userId,
+                order.getUserId(),
 
                 order.getStockId(),
 
@@ -191,11 +232,15 @@ public class PaperOrderCancellationService {
         // RETURN ORDER RESPONSE
         // ==========================================
 
-        return PaperOrderResponse.from(
+        return new PaperOrderCancellationResult(
 
-            savedOrder,
+            PaperOrderResponse.from(
+                savedOrder,
+                stock.getSymbol()
+            ),
 
-            stock.getSymbol()
+            true
         );
+
     }
 }

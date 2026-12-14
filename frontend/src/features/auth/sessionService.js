@@ -2,8 +2,6 @@ import { store } from '../../app/store/store';
 
 import { queryClient } from '../../app/providers/queryClient';
 
-import { websocketService } from '../../services/websocket/websocketService';
-
 import { logout } from './authSlice';
 
 import {
@@ -19,9 +17,15 @@ export function clearSession() {
 
   queryClient.clear();
 
-  void websocketService.disconnect().catch(() => {
-    console.warn(
-      '[TradeX] WebSocket cleanup failed'
-    );
-  });
+  void import(
+    '../../services/websocket/websocketService'
+  )
+    .then(({ websocketService }) =>
+      websocketService.disconnect()
+    )
+    .catch(() => {
+      console.warn(
+        '[TradeX] WebSocket cleanup failed'
+      );
+    });
 }

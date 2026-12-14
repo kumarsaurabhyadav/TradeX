@@ -193,6 +193,97 @@ public List<Stock> getRegisteredInstruments() {
         return validatedStock;
     }
 
+
+    @Transactional
+    public Stock registerNew(String requestedSymbol) {
+
+        InstrumentMaster instrument =
+            instrumentService.resolve(requestedSymbol);
+
+        validateInstrument(instrument);
+
+        String symbol =
+            normalizeSymbol(instrument.symbol());
+
+        String exchange =
+            instrument.exchange()
+                .trim()
+                .toUpperCase(Locale.ROOT);
+
+        String symbolToken =
+            instrument.token().trim();
+
+        String tradingSymbol =
+            instrument.symbol()
+                .trim()
+                .toUpperCase(Locale.ROOT);
+
+        String companyName =
+            resolveCompanyName(instrument, symbol);
+
+        if (
+            stockRepository.findByExchangeAndSymbolToken(
+                exchange,
+                symbolToken
+            ).isPresent() ||
+            stockRepository.findBySymbol(symbol).isPresent()
+        ) {
+
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Market instrument is already registered: " + symbol
+            );
+        }
+
+        int inserted =
+            stockRepository.insertMarketInstrumentIfAbsent(
+                symbol,
+                companyName,
+                exchange,
+                symbolToken,
+                tradingSymbol
+            );
+
+        if (inserted != 1) {
+
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Market instrument is already registered: " + symbol
+            );
+        }
+
+        Stock stock =
+            stockRepository.findByExchangeAndSymbolToken(
+                exchange,
+                symbolToken
+            )
+            .orElseThrow(() ->
+                new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Market instrument registration failed: " + symbol
+                )
+            );
+
+        Stock validatedStock =
+            validateRegisteredStock(
+                stock,
+                symbol,
+                exchange,
+                symbolToken,
+                tradingSymbol
+            );
+
+        log.info(
+            "Market instrument registered: stockId={}, symbol={}, exchange={}, token={}",
+            validatedStock.getId(),
+            symbol,
+            exchange,
+            symbolToken
+        );
+
+        return validatedStock;
+    }
+
     private Stock validateRegisteredStock(
         Stock stock,
         String symbol,

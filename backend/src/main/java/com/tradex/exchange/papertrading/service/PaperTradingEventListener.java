@@ -24,6 +24,7 @@ import com.tradex.exchange.stock.model
 import com.tradex.exchange.stock.repository
     .StockRepository;
 import com.tradex.exchange.user.model.User;
+import com.tradex.exchange.user.model.UserStatus;
 import com.tradex.exchange.user.repository.UserRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -87,6 +88,16 @@ public class PaperTradingEventListener {
 
                     event.userId()
 
+                );
+
+                return;
+            }
+
+            if (user.getStatus() != UserStatus.ACTIVE) {
+
+                log.debug(
+                    "Paper trading notification skipped: user {} is not active",
+                    event.userId()
                 );
 
                 return;

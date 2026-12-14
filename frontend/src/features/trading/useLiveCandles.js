@@ -1,10 +1,6 @@
 import { useState } from 'react';
 
 import {
-  useLiveMarketPrice,
-} from '../marketdata/useLiveMarketPrice';
-
-import {
   aggregateLiveCandle,
   isValidLiveTick,
 } from './chartUtils';
@@ -96,6 +92,7 @@ export function useLiveCandles({
   symbol,
   intervalSeconds,
   historicalCandles = EMPTY_CANDLES,
+  liveMarket,
 }) {
   const {
     tick,
@@ -107,7 +104,7 @@ export function useLiveCandles({
     source,
     tickAgeMs,
     isPriceStale,
-  } = useLiveMarketPrice(symbol);
+  } = liveMarket;
 
   const [aggregation, setAggregation] =
     useState(() =>
@@ -117,8 +114,6 @@ export function useLiveCandles({
         historicalCandles
       )
     );
-
-  // Reset only when the actual chart context changes.
 
   const contextChanged =
     aggregation.symbol !== symbol ||
@@ -133,9 +128,6 @@ export function useLiveCandles({
       )
     : aggregation;
 
-  // Merge refreshed historical data without
-  // unnecessarily resetting the live candle.
-
   if (
     currentState.historicalCandles !==
     historicalCandles
@@ -146,9 +138,6 @@ export function useLiveCandles({
         historicalCandles
       );
   }
-
-  // Historical candles are not required
-  // to process a valid live tick.
 
   const canProcessTick =
     isConnected &&
@@ -231,4 +220,4 @@ export function useLiveCandles({
     isFreshTick,
     connectionStatus,
   };
-} 
+}

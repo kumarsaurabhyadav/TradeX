@@ -61,6 +61,27 @@ export function getAdminStock(stockId, { signal } = {}) {
   return get(`/stocks/${stockId}`, { signal });
 }
 
+export async function registerAdminStock(request) {
+  const response = await apiClient.post(
+    `${BASE_URL}/stocks/register`,
+    request
+  );
+
+  return response.data;
+}
+
+export async function updateAdminStockStatus(
+  stockId,
+  request
+) {
+  const response = await apiClient.patch(
+    `${BASE_URL}/stocks/${stockId}/status`,
+    request
+  );
+
+  return response.data;
+}
+
 // ==============================
 // PAPER ORDERS
 // ==============================
@@ -74,6 +95,18 @@ export function getAdminOrders({
 
 export function getAdminOrder(orderId, { signal } = {}) {
   return get(`/orders/${orderId}`, { signal });
+}
+
+export async function cancelAdminPaperOrder(
+  orderId,
+  request
+) {
+  const response = await apiClient.post(
+    `${BASE_URL}/orders/${orderId}/cancel`,
+    request
+  );
+
+  return response.data;
 }
 
 // ==============================

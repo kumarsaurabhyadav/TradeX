@@ -144,6 +144,24 @@ export function formatChartTime(time) {
   }).format(new Date(time * 1000));
 }
 
+
+export function formatTickAge(ageMs) {
+
+  if (
+    !Number.isFinite(ageMs) ||
+    ageMs < 0
+  ) {
+    return null;
+  }
+
+  if (ageMs < 1000) {
+    return `${Math.round(ageMs)}ms`;
+  }
+
+  return `${(ageMs / 1000).toFixed(1)}s`;
+
+}
+
 export function getCandleStartTime(
   timestamp,
   intervalSeconds

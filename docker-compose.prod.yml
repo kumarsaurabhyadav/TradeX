@@ -1,0 +1,123 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=384MB
+      - -c
+      - max_connections=40
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    expose:
+      - "5432"
+    networks:
+      - tradex_database
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 512m
+    cpus: 0.75
+    pids_limit: 200
+    init: true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: tradex-backend:production
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      SERVER_PORT: ${SERVER_PORT:-8080}
+      DB_URL: ${DB_URL:?DB_URL is required}
+      DB_USERNAME: ${DB_USERNAME:?DB_USERNAME is required}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      DB_POOL_MIN: ${DB_POOL_MIN:-2}
+      DB_POOL_CONNECTION_TIMEOUT_MS: ${DB_POOL_CONNECTION_TIMEOUT_MS:-30000}
+      DB_POOL_IDLE_TIMEOUT_MS: ${DB_POOL_IDLE_TIMEOUT_MS:-600000}
+      DB_POOL_MAX_LIFETIME_MS: ${DB_POOL_MAX_LIFETIME_MS:-1800000}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      TRADX_JWT_EXPIRATION: ${TRADX_JWT_EXPIRATION:-3600000}
+      TRADX_CORS_ALLOWED_ORIGINS: ${TRADX_CORS_ALLOWED_ORIGINS:?TRADX_CORS_ALLOWED_ORIGINS is required}
+      TRADX_WEBSOCKET_ALLOWED_ORIGINS: ${TRADX_WEBSOCKET_ALLOWED_ORIGINS:?TRADX_WEBSOCKET_ALLOWED_ORIGINS is required}
+      TRADX_WALLET_INITIAL_BALANCE: ${TRADX_WALLET_INITIAL_BALANCE:-1000000.00}
+      TRADX_PAPER_TRADING_SCHEDULER_ENABLED: ${TRADX_PAPER_TRADING_SCHEDULER_ENABLED:-true}
+      TRADX_PAPER_TRADING_SCAN_DELAY_MS: ${TRADX_PAPER_TRADING_SCAN_DELAY_MS:-5000}
+      TRADX_PAPER_TRADING_INITIAL_DELAY_MS: ${TRADX_PAPER_TRADING_INITIAL_DELAY_MS:-15000}
+      TRADX_NOTIFICATIONS_CLEANUP_ENABLED: ${TRADX_NOTIFICATIONS_CLEANUP_ENABLED:-true}
+      TRADX_NOTIFICATIONS_CLEANUP_CRON: ${TRADX_NOTIFICATIONS_CLEANUP_CRON:-0 0 3 * * *}
+      ANGEL_ONE_API_KEY: ${ANGEL_ONE_API_KEY:?ANGEL_ONE_API_KEY is required}
+      ANGEL_ONE_CLIENT_CODE: ${ANGEL_ONE_CLIENT_CODE:?ANGEL_ONE_CLIENT_CODE is required}
+      ANGEL_ONE_PIN: ${ANGEL_ONE_PIN:?ANGEL_ONE_PIN is required}
+      ANGEL_ONE_TOTP_SECRET: ${ANGEL_ONE_TOTP_SECRET:?ANGEL_ONE_TOTP_SECRET is required}
+      ANGEL_ONE_BASE_URL: ${ANGEL_ONE_BASE_URL:-https://apiconnect.angelone.in}
+      ANGEL_ONE_LOCAL_IP: ${ANGEL_ONE_LOCAL_IP:-}
+      ANGEL_ONE_PUBLIC_IP: ${ANGEL_ONE_PUBLIC_IP:-}
+      ANGEL_ONE_MAC_ADDRESS: ${ANGEL_ONE_MAC_ADDRESS:-}
+      ANGEL_ONE_INSTRUMENT_MASTER_URL: ${ANGEL_ONE_INSTRUMENT_MASTER_URL:-https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json}
+      ANGEL_ONE_WEBSOCKET_URL: ${ANGEL_ONE_WEBSOCKET_URL:-wss://smartapisocket.angelone.in/smart-stream}
+      ANGEL_ONE_INSTRUMENT_MASTER_AUTO_REFRESH_ENABLED: ${ANGEL_ONE_INSTRUMENT_MASTER_AUTO_REFRESH_ENABLED:-true}
+      ANGEL_ONE_INSTRUMENT_MASTER_REFRESH_CRON: ${ANGEL_ONE_INSTRUMENT_MASTER_REFRESH_CRON:-0 0 8 * * *}
+      ANGEL_ONE_INSTRUMENT_MASTER_RETRY_DELAY_MS: ${ANGEL_ONE_INSTRUMENT_MASTER_RETRY_DELAY_MS:-60000}
+      JAVA_TOOL_OPTIONS: "${JAVA_TOOL_OPTIONS:-Xms256m -Xmx1024m -XX:+UseContainerSupport -XX:+ExitOnOutOfMemoryError}"
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      - tradex_database
+      - tradex_backend
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -fsS http://localhost:8080/api/v1/health || exit 1"
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    mem_limit: 1536m
+    cpus: 1.25
+    pids_limit: 300
+    init: true
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  postgres_data:
+
+networks:
+  tradex_database:
+    internal: true
+  tradex_backend:

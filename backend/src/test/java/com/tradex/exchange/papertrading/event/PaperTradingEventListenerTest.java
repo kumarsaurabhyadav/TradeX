@@ -31,6 +31,7 @@ import com.tradex.exchange.papertrading.service.PaperTradingEventListener;
 import com.tradex.exchange.stock.model.Stock;
 import com.tradex.exchange.stock.repository.StockRepository;
 import com.tradex.exchange.user.model.User;
+import com.tradex.exchange.user.model.UserStatus;
 import com.tradex.exchange.user.repository.UserRepository;
 
 
@@ -106,6 +107,9 @@ class PaperTradingEventListenerTest {
 
         when(user.getEmail())
             .thenReturn(USER_EMAIL);
+
+        when(user.getStatus())
+            .thenReturn(UserStatus.ACTIVE);
 
         when(stock.getSymbol())
             .thenReturn("INFY");
@@ -344,6 +348,9 @@ class PaperTradingEventListenerTest {
         when(user.getEmail())
             .thenReturn(USER_EMAIL);
 
+        when(user.getStatus())
+            .thenReturn(UserStatus.ACTIVE);
+
         when(userRepository.findById(USER_ID))
             .thenReturn(Optional.of(user));
 
@@ -372,6 +379,26 @@ class PaperTradingEventListenerTest {
                 "UNKNOWN".equals(notification.symbol())
             )
         );
+    }
+
+
+    @Test
+    void shouldSkipNotificationForSuspendedUser() {
+
+        when(user.getStatus())
+            .thenReturn(UserStatus.SUSPENDED);
+
+        when(userRepository.findById(USER_ID))
+            .thenReturn(Optional.of(user));
+
+        listener.handlePaperTradingEvent(
+            createEvent(
+                PaperTradingEventType.ORDER_EXECUTED
+            )
+        );
+
+        verifyNoInteractions(messagingTemplate);
+
     }
 
 
@@ -426,8 +453,14 @@ class PaperTradingEventListenerTest {
         when(user.getEmail())
             .thenReturn(USER_EMAIL);
 
+        when(user.getStatus())
+            .thenReturn(UserStatus.ACTIVE);
+
         when(secondUser.getEmail())
             .thenReturn("second-trader@example.com");
+
+        when(secondUser.getStatus())
+            .thenReturn(UserStatus.ACTIVE);
 
         when(userRepository.findById(USER_ID))
             .thenReturn(Optional.of(user));

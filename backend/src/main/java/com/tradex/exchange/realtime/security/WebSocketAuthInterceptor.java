@@ -242,6 +242,8 @@ private void validateMarketDataAccess(
         );
     }
 
+    validateActiveAccount(auth);
+
     boolean hasAccess = auth.getAuthorities()
 
         .stream()
@@ -281,6 +283,8 @@ private void validateMarketDataAccess(
             );
         }
 
+            validateActiveAccount(auth);
+
         boolean isTrader = auth.getAuthorities()
             .stream()
             .anyMatch(authority ->
@@ -294,5 +298,38 @@ private void validateMarketDataAccess(
                 "Trader access required"
             );
         }
+    }
+
+
+    private void validateActiveAccount(
+        Authentication authentication
+    ) {
+
+        try {
+
+            UserDetails userDetails =
+                userDetailsService.loadUserByUsername(
+                    authentication.getName()
+                );
+
+            if (
+                !userDetails.isEnabled() ||
+                !userDetails.isAccountNonLocked() ||
+                !userDetails.isAccountNonExpired() ||
+                !userDetails.isCredentialsNonExpired()
+            ) {
+
+                throw new AccessDeniedException(
+                    "Account is not active"
+                );
+            }
+
+        } catch (RuntimeException exception) {
+
+            throw new AccessDeniedException(
+                "Account is not active"
+            );
+        }
+
     }
 }

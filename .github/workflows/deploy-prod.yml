@@ -1,0 +1,151 @@
+name: Production validation and deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tradex-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    name: Backend tests and package
+    runs-on: ubuntu-24.04
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: tradex_test_db
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d tradex_test_db"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      SPRING_PROFILES_ACTIVE: test
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/tradex_test_db
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      JWT_SECRET: 8vnNmqK3eSb0FuGGixvw+T7a330PsL0ZglGFEc3taTXxWNEMSzol6cuGtnUQbJ8f
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Run backend tests
+        working-directory: backend
+        run: ./mvnw -B test
+
+      - name: Build production package
+        working-directory: backend
+        run: ./mvnw -B -Dmaven.test.skip=true package
+
+  frontend:
+    name: Frontend validation
+    runs-on: ubuntu-24.04
+
+    env:
+      VITE_APP_NAME: TradeX
+      VITE_API_BASE_URL: https://api.example.invalid/api/v1
+      VITE_WS_URL: wss://api.example.invalid/ws
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run frontend lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm run test
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Audit all dependencies
+        working-directory: frontend
+        run: npm audit
+
+      - name: Audit production dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev
+
+  docker:
+    name: Docker configuration validation
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Compose configuration
+        run: |
+          docker compose \
+            --env-file .env.production.example \
+            -f docker-compose.prod.yml \
+            config >/dev/null
+
+      - name: Build backend image
+        run: docker build -t tradex-backend:ci ./backend
+
+  deploy:
+    name: Deploy to Google Cloud VM
+    runs-on: ubuntu-24.04
+    needs:
+      - backend
+      - frontend
+      - docker
+    if: github.event_name == 'workflow_dispatch'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
+
+      - name: Configure SSH host key
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' '${{ secrets.GCP_KNOWN_HOSTS }}' \
+            > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy controlled production release
+        env:
+          GCP_HOST: ${{ secrets.GCP_HOST }}
+          GCP_SSH_PORT: ${{ secrets.GCP_SSH_PORT }}
+          GCP_SSH_USER: ${{ secrets.GCP_SSH_USER }}
+          GCP_DEPLOY_PATH: ${{ secrets.GCP_DEPLOY_PATH }}
+          TARGET_REF: ${{ github.sha }}
+        run: |
+          ssh -o BatchMode=yes \
+            -p "$GCP_SSH_PORT" \
+            "$GCP_SSH_USER@$GCP_HOST" \
+            "cd '$GCP_DEPLOY_PATH' && bash deploy/deploy.sh '$TARGET_REF'"

@@ -136,6 +136,54 @@ class PaperExecutionQuoteValidationServiceTest {
     }
 
 
+    @Test
+    void rejectsInstrumentIdentityMismatch() {
+
+        PaperExecutionQuote quote =
+            new PaperExecutionQuote(
+                STOCK_ID,
+                "BSE",
+                SYMBOL_TOKEN,
+                new BigDecimal("100.00"),
+                PaperQuoteSource.ANGEL_ONE_REST,
+                NOW.minusSeconds(5),
+                NOW.minusSeconds(5),
+                false
+            );
+
+        assertThrows(
+            ResponseStatusException.class,
+            () -> service.validateQuote(
+                stock,
+                quote,
+                NOW
+            )
+        );
+
+    }
+
+
+    @Test
+    void rejectsFutureTimestamp() {
+
+        PaperExecutionQuote quote = quote(
+            NOW.plusSeconds(1),
+            NOW.plusSeconds(1),
+            false
+        );
+
+        assertThrows(
+            ResponseStatusException.class,
+            () -> service.validateQuote(
+                stock,
+                quote,
+                NOW
+            )
+        );
+
+    }
+
+
     private PaperExecutionQuote quote(
         Instant marketTimestamp,
         Instant receivedAt,

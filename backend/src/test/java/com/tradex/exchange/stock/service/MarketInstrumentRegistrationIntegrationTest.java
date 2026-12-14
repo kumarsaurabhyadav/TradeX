@@ -104,6 +104,25 @@ class MarketInstrumentRegistrationIntegrationTest
     }
 
 
+    @Test
+    void shouldRejectDuplicateAdministrativeRegistration() {
+
+        registrationService.registerNew(symbol);
+
+        ResponseStatusException exception =
+            assertThrows(
+                ResponseStatusException.class,
+                () -> registrationService.registerNew(symbol)
+            );
+
+        assertEquals(
+            HttpStatus.CONFLICT,
+            exception.getStatusCode()
+        );
+
+    }
+
+
     // ==========================================
     // TEST 3: LOWERCASE SYMBOL
     // ==========================================
