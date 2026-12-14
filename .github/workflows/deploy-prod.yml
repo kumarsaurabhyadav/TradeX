@@ -144,6 +144,16 @@ jobs:
     environment: production
 
     steps:
+      - name: Validate production frontend endpoint configuration
+        env:
+          VITE_APP_NAME: ${{ vars.VITE_APP_NAME }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_WS_URL: ${{ vars.VITE_WS_URL }}
+        run: |
+          [[ "$VITE_APP_NAME" == "TradeX" ]]
+          [[ "$VITE_API_BASE_URL" == "https://tradex-api.duckdns.org/api/v1" ]]
+          [[ "$VITE_WS_URL" == "wss://tradex-api.duckdns.org/ws" ]]
+
       - name: Reject a superseded main commit before SSH deployment
         env:
           GH_TOKEN: ${{ github.token }}
@@ -249,6 +259,9 @@ jobs:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_TELEMETRY_DISABLED: "1"
+          VITE_APP_NAME: ${{ vars.VITE_APP_NAME }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_WS_URL: ${{ vars.VITE_WS_URL }}
         run: npx --yes vercel@69.1.0 build --prod --token="$VERCEL_TOKEN"
 
       - name: Verify Vercel project metadata
@@ -256,6 +269,20 @@ jobs:
 
       - name: Verify prebuilt Vercel output path
         run: test -f .vercel/output/config.json
+
+      - name: Verify production endpoints in Vercel bundle
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_WS_URL: ${{ vars.VITE_WS_URL }}
+        run: |
+          if ! grep -R -F -q --include='*.js' -- "$VITE_API_BASE_URL" .vercel/output; then
+            echo "Production API base URL is missing from the built frontend bundle." >&2
+            exit 1
+          fi
+          if ! grep -R -F -q --include='*.js' -- "$VITE_WS_URL" .vercel/output; then
+            echo "Production WebSocket URL is missing from the built frontend bundle." >&2
+            exit 1
+          fi
 
       - name: Reject a superseded frontend before production publication
         env:

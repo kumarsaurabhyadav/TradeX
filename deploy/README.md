@@ -28,6 +28,16 @@ that environment:
 | `VERCEL_ORG_ID` | Vercel team/account ID |
 | `VERCEL_PROJECT_ID` | TradeX frontend project ID |
 
+Add these non-secret Actions variables to the GitHub `production` environment.
+They are validated before the backend deployment and passed explicitly to
+the Vercel production build:
+
+| Variable | Required value |
+| --- | --- |
+| `VITE_APP_NAME` | `TradeX` |
+| `VITE_API_BASE_URL` | `https://tradex-api.duckdns.org/api/v1` |
+| `VITE_WS_URL` | `wss://tradex-api.duckdns.org/ws` |
+
 Create the repository Actions variable `PRODUCTION_DEPLOY_ENABLED` with value
 `false` before the first CI/CD configuration push. Keep it false until the VM
 bootstrap is complete and verified.
@@ -399,9 +409,9 @@ if [ "$VERCEL_GIT_COMMIT_REF" = "main" ]; then exit 0; else exit 1; fi
 Vercel's exit code `0` means skip that Git build; non-zero means continue.
 The GitHub workflow builds and publishes the frontend from the exact
 validated SHA only after the backend health check succeeds. This avoids
-assuming a Vercel Git auto-deployment waits for Actions. Set these Vercel
-Production environment variables in Project Settings and preserve them when
-changing domains:
+assuming a Vercel Git auto-deployment waits for Actions. Set these same
+values in the Vercel project's Production environment and keep them aligned
+with the GitHub `production` environment variables:
 
 ```text
 VITE_APP_NAME=TradeX
@@ -411,14 +421,19 @@ VITE_WS_URL=wss://tradex-api.duckdns.org/ws
 
 The Vercel Project's Root Directory must remain exactly `frontend`. Vercel
 CLI commands run from the repository root, not from `frontend`: the CLI reads
-the pulled project link at `.vercel/project.json` and applies the configured
-Root Directory once. Running `deploy --prebuilt` from `frontend` causes the
-CLI to resolve `frontend/frontend`, which was the publication failure. The
-build output is verified at `frontend/.vercel/output/config.json`, then the
-root-context `vercel deploy --prebuilt --prod` uploads it to the same
-`VERCEL_PROJECT_ID`, retaining the existing Production domain. The workflow
-pulls the existing project's Production settings before building. Backend
-API changes must remain compatible
+the pulled project link and production environment cache under the
+repository-root `.vercel/` directory, then applies the configured Root
+Directory once. Running `deploy --prebuilt` from `frontend` causes the CLI to
+resolve `frontend/frontend`, which was the publication failure. Vite's
+`import.meta.env` values are explicitly supplied from the GitHub production
+environment to `vercel build`, rather than relying solely on where the CLI
+stores its pulled environment file. Before publication, the workflow checks
+that `.vercel/output/config.json` exists and that built JavaScript contains
+both expected backend URLs; missing, incorrect, or unbuilt configuration
+blocks publication without logging credentials. The root-context
+`vercel deploy --prebuilt --prod` uploads that output to the same
+`VERCEL_PROJECT_ID`, retaining the existing Production domain. Backend API
+changes must remain compatible
 with the currently deployed frontend; the backend release intentionally
 precedes the frontend release. If frontend deployment fails, the backend
 remains at the new release, so backward-compatible API evolution is
