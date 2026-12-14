@@ -255,7 +255,7 @@ jobs:
         run: test -f .vercel/project.json
 
       - name: Verify prebuilt Vercel output path
-        run: test -f frontend/.vercel/output/config.json
+  run: test -f .vercel/output/config.json
 
       - name: Reject a superseded frontend before production publication
         env:
