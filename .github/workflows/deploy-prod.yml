@@ -1,13 +1,25 @@
 name: Production validation and deploy
 
 on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
   workflow_dispatch:
+    inputs:
+      deploy_production:
+        description: Explicitly authorize a production deployment
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: tradex-production-deploy
+  group: ${{ github.event_name == 'pull_request' && format('tradex-pr-{0}', github.event.pull_request.number) || 'tradex-production-release' }}
   cancel-in-progress: false
 
 jobs:
@@ -35,17 +47,19 @@ jobs:
       SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/tradex_test_db
       DB_USERNAME: postgres
       DB_PASSWORD: postgres
-      JWT_SECRET: 8vnNmqK3eSb0FuGGixvw+T7a330PsL0ZglGFEc3taTXxWNEMSzol6cuGtnUQbJ8f
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@7a6d8a8234af8eb26422e24e3006232cccaa061b # v4.6.0
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
           cache-dependency-path: backend/pom.xml
+
+      - name: Generate an isolated test-only JWT secret
+        run: printf 'JWT_SECRET=%s\n' "$(openssl rand -base64 48)" >> "$GITHUB_ENV"
 
       - name: Run backend tests
         working-directory: backend
@@ -65,9 +79,9 @@ jobs:
       VITE_WS_URL: wss://api.example.invalid/ws
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
@@ -102,7 +116,7 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Validate Compose configuration
         run: |
@@ -112,40 +126,158 @@ jobs:
             config >/dev/null
 
       - name: Build backend image
-        run: docker build -t tradex-backend:ci ./backend
+        run: docker build --pull -t tradex-backend:ci ./backend
 
   deploy:
-    name: Deploy to Google Cloud VM
+    name: Deploy backend to Google Cloud VM
     runs-on: ubuntu-24.04
     needs:
       - backend
       - frontend
       - docker
-    if: github.event_name == 'workflow_dispatch'
+    if: >-
+      github.repository == 'kumarsaurabhyadav/TradeX' &&
+      github.ref == 'refs/heads/main' &&
+      vars.PRODUCTION_DEPLOY_ENABLED == 'true' &&
+      (github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.deploy_production))
+    environment: production
 
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
-
-      - name: Configure SSH host key
+      - name: Reject a superseded main commit before SSH deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p ~/.ssh
-          printf '%s\n' '${{ secrets.GCP_KNOWN_HOSTS }}' \
-            > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
+          latest_sha="$(curl --fail --silent --show-error \
+            --connect-timeout 5 --max-time 15 \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/git/ref/heads/main" |
+            jq -er '.object.sha')"
+          if [[ "$latest_sha" != "$GITHUB_SHA" ]]; then
+            echo "This validated run was superseded by a newer main commit; refusing deployment."
+            exit 1
+          fi
 
-      - name: Deploy controlled production release
+      - name: Validate deployment connection settings
         env:
           GCP_HOST: ${{ secrets.GCP_HOST }}
           GCP_SSH_PORT: ${{ secrets.GCP_SSH_PORT }}
           GCP_SSH_USER: ${{ secrets.GCP_SSH_USER }}
-          GCP_DEPLOY_PATH: ${{ secrets.GCP_DEPLOY_PATH }}
-          TARGET_REF: ${{ github.sha }}
         run: |
-          ssh -o BatchMode=yes \
-            -p "$GCP_SSH_PORT" \
-            "$GCP_SSH_USER@$GCP_HOST" \
-            "cd '$GCP_DEPLOY_PATH' && bash deploy/deploy.sh '$TARGET_REF'"
+          [[ "$GCP_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          [[ "$GCP_SSH_PORT" =~ ^[0-9]{1,5}$ ]]
+          (( GCP_SSH_PORT > 0 && GCP_SSH_PORT <= 65535 ))
+          [[ "$GCP_SSH_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]
+
+      - name: Install deployment key and pinned host keys
+        env:
+          GCP_SSH_PRIVATE_KEY: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
+          GCP_KNOWN_HOSTS: ${{ secrets.GCP_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$GCP_SSH_PRIVATE_KEY" > "$HOME/.ssh/tradex_deploy"
+          printf '%s\n' "$GCP_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/tradex_deploy" "$HOME/.ssh/known_hosts"
+
+      - name: Deploy the validated commit SHA
+        env:
+          GCP_HOST: ${{ secrets.GCP_HOST }}
+          GCP_SSH_PORT: ${{ secrets.GCP_SSH_PORT }}
+          GCP_SSH_USER: ${{ secrets.GCP_SSH_USER }}
+        run: |
+          printf '%s\n' "$GITHUB_SHA" |
+            ssh -T \
+              -i "$HOME/.ssh/tradex_deploy" \
+              -o BatchMode=yes \
+              -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+              -o GlobalKnownHostsFile=/dev/null \
+              -o ClearAllForwardings=yes \
+              -o RequestTTY=no \
+              -p "$GCP_SSH_PORT" \
+              "$GCP_SSH_USER@$GCP_HOST"
+
+  deploy-frontend:
+    name: Deploy matching frontend to Vercel
+    runs-on: ubuntu-24.04
+    needs:
+      - deploy
+    if: >-
+      github.repository == 'kumarsaurabhyadav/TradeX' &&
+      github.ref == 'refs/heads/main' &&
+      vars.PRODUCTION_DEPLOY_ENABLED == 'true' &&
+      (github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.deploy_production))
+    environment: production
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Verify configured Vercel project root
+        working-directory: frontend
+        run: |
+          [[ "$PWD" == "$GITHUB_WORKSPACE/frontend" ]]
+          test -f package.json
+          test -f vercel.json
+
+      - name: Pull Vercel production configuration
+        # Run from the configured Vercel Root Directory to avoid frontend/frontend paths.
+        working-directory: frontend
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TELEMETRY_DISABLED: "1"
+        run: npx --yes vercel@69.1.0 pull --yes --environment=production --token="$VERCEL_TOKEN"
+
+      - name: Build exact validated frontend commit
+        # `frontend/` is the project root; Vercel writes `.vercel/output` here.
+        working-directory: frontend
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TELEMETRY_DISABLED: "1"
+        run: npx --yes vercel@69.1.0 build --prod --token="$VERCEL_TOKEN"
+
+      - name: Verify prebuilt Vercel output path
+        working-directory: frontend
+        run: test -f .vercel/output/config.json
+
+      - name: Reject a superseded frontend before production publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest_sha="$(curl --fail --silent --show-error \
+            --connect-timeout 5 --max-time 15 \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/git/ref/heads/main" |
+            jq -er '.object.sha')"
+          if [[ "$latest_sha" != "$GITHUB_SHA" ]]; then
+            echo "Main advanced while deployment was running; refusing stale frontend publication."
+            exit 1
+          fi
+
+      - name: Publish frontend after backend deployment
+        working-directory: frontend
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TELEMETRY_DISABLED: "1"
+        run: npx --yes vercel@69.1.0 deploy --prebuilt --prod --token="$VERCEL_TOKEN"

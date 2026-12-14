@@ -47,6 +47,7 @@ yarn-error.log*
 Thumbs.db
 
 # Database backups
+/backups/
 *.dump
 *.backup
 *.sql.gz
